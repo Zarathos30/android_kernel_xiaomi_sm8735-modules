@@ -6554,14 +6554,14 @@ static int icnss_direct_link_probe(struct platform_device *pdev)
 }
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0))
-static int icnss_direct_link_remove(struct platform_device *pdev)
+static void icnss_direct_link_remove(struct platform_device *pdev)
 #else
 static void icnss_direct_link_remove(struct platform_device *pdev)
 #endif
 {
 	icnss_pr_info("icnss direct link device removed!\n");
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0))
-	return 0;
+	return;
 #endif
 }
 
@@ -6777,7 +6777,7 @@ static void icnss_unregister_power_supply_notifier(struct icnss_priv *priv)
 }
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0))
-static int icnss_remove(struct platform_device *pdev)
+static void icnss_remove(struct platform_device *pdev)
 #else
 static void icnss_remove(struct platform_device *pdev)
 #endif
@@ -6864,7 +6864,7 @@ static void icnss_remove(struct platform_device *pdev)
 	dev_set_drvdata(&pdev->dev, NULL);
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0))
-	return 0;
+	return;
 #endif
 }
 

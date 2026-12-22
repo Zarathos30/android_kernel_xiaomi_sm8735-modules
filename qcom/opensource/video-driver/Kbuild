@@ -1,1 +1,4 @@
 obj-m := msm_video/ video/
+
+# both build the same driver/ objects, so not at the same time
+$(obj)/video: $(obj)/msm_video

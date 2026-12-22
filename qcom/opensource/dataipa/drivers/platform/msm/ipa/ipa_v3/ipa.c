@@ -11095,7 +11095,7 @@ static int ipa_smmu_perph_cb_probe(struct device *dev,
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
 	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
+			dev->of_node, "qcom,ipa-dma-addr-pool",
 			iova_ap_mapping, 2) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
@@ -11224,7 +11224,7 @@ static int ipa_smmu_uc_cb_probe(struct device *dev)
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
 	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
+			dev->of_node, "qcom,ipa-dma-addr-pool",
 			iova_ap_mapping, 2) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
@@ -11356,7 +11356,7 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
 	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
+			dev->of_node, "qcom,ipa-dma-addr-pool",
 			iova_ap_mapping, 2) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
@@ -11538,7 +11538,7 @@ static int ipa_smmu_11ad_cb_probe(struct device *dev)
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
 	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
+			dev->of_node, "qcom,ipa-dma-addr-pool",
 			iova_ap_mapping, 2) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];

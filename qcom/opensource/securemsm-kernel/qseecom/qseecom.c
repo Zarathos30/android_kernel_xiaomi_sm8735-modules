@@ -9911,7 +9911,7 @@ exit_unregister_bridge:
 }
 
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-static int qseecom_remove(struct platform_device *pdev)
+static void qseecom_remove(struct platform_device *pdev)
 #else
 static void qseecom_remove(struct platform_device *pdev)
 #endif
@@ -9959,7 +9959,7 @@ static void qseecom_remove(struct platform_device *pdev)
 	qseecom_release_ce_data();
 	qseecom_deinit_dev();
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-	return ret;
+	return;
 #endif
 }
 

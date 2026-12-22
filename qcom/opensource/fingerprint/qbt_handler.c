@@ -1464,7 +1464,7 @@ static void qbt_remove(struct platform_device *pdev)
 	qbt_debug("Exit\n");
 }
 #else
-static int qbt_remove(struct platform_device *pdev)
+static void qbt_remove(struct platform_device *pdev)
 {
 	qbt_info("Entry\n");
 
@@ -1487,7 +1487,6 @@ static int qbt_remove(struct platform_device *pdev)
 	input_unregister_handler(&qbt_touch_handler);
 
 	qbt_debug("Exit\n");
-	return 0;
 }
 #endif
 

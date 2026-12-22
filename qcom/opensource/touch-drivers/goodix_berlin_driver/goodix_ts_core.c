@@ -2609,7 +2609,7 @@ err_out:
 #if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
 static void goodix_ts_remove(struct platform_device *pdev)
 #else
-static int goodix_ts_remove(struct platform_device *pdev)
+static void goodix_ts_remove(struct platform_device *pdev)
 #endif
 {
 	struct goodix_ts_core *core_data = platform_get_drvdata(pdev);
@@ -2646,7 +2646,7 @@ static int goodix_ts_remove(struct platform_device *pdev)
 	}
 
 #if (KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE)
-	return 0;
+	return;
 #endif
 }
 

@@ -49,7 +49,7 @@ static int dummy_touch_probe(struct platform_device *device)
 #if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
 static void dummy_touch_remove(struct platform_device *device)
 #else
-static int dummy_touch_remove(struct platform_device *device)
+static void dummy_touch_remove(struct platform_device *device)
 #endif
 {
 	struct input_dev *touch_dev = NULL;
@@ -59,7 +59,7 @@ static int dummy_touch_remove(struct platform_device *device)
 		input_free_device(touch_dev);
 
 #if (KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE)
-	return 0;
+	return;
 #endif
 }
 

@@ -2513,7 +2513,7 @@ err_allocate_tcm:
 #if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
 static void syna_dev_remove(struct platform_device *pdev)
 #else
-static int syna_dev_remove(struct platform_device *pdev)
+static void syna_dev_remove(struct platform_device *pdev)
 #endif
 {
 	struct syna_tcm *tcm = platform_get_drvdata(pdev);
@@ -2523,7 +2523,7 @@ static int syna_dev_remove(struct platform_device *pdev)
 #if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
 		return;
 #else
-		return 0;
+		return;
 #endif
 	}
 
@@ -2573,7 +2573,7 @@ static int syna_dev_remove(struct platform_device *pdev)
 #if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
 	return;
 #else
-	return 0;
+	return;
 #endif
 }
 

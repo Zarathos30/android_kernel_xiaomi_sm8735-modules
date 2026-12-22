@@ -34,6 +34,10 @@ struct dp_altmode_private {
 	struct altmode_client *amclient;
 	bool connected;
 	u32 lanes;
+	int orientation;
+	int pin;
+	int hpd_state;
+	int hpd_irq;
 };
 
 enum dp_altmode_pin_assignment {
@@ -75,7 +79,9 @@ static int dp_altmode_set_usb_dp_mode(struct dp_altmode_private *altmode)
 	}
 
 	while (timeout) {
-		rc = dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected, altmode->lanes);
+		rc = dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected,
+				altmode->lanes, altmode->orientation, USB_SID_DISPLAYPORT,
+				altmode->pin, altmode->hpd_state, altmode->hpd_irq);
 		if (rc != -EBUSY && rc != -EAGAIN)
 			break;
 
@@ -132,6 +138,11 @@ static int dp_altmode_notify(void *priv, void *data, size_t len)
 	pin = dp_data & ALTMODE_CONFIGURE_MASK;
 	hpd_state = (dp_data & ALTMODE_HPD_STATE_MASK) >> 6;
 	hpd_irq = (dp_data & ALTMODE_HPD_IRQ_MASK) >> 7;
+
+	altmode->orientation = orientation;
+	altmode->pin = pin;
+	altmode->hpd_state = hpd_state;
+	altmode->hpd_irq = hpd_irq;
 
 	altmode->dp_altmode.base.hpd_high = !!hpd_state;
 	altmode->dp_altmode.base.hpd_irq = !!hpd_irq;

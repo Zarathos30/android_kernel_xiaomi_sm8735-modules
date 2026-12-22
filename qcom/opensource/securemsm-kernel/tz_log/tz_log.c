@@ -1947,7 +1947,7 @@ exit_free_diag_buf:
 }
 
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-static int tz_log_remove(struct platform_device *pdev)
+static void tz_log_remove(struct platform_device *pdev)
 #else
 static void tz_log_remove(struct platform_device *pdev)
 #endif
@@ -1960,7 +1960,7 @@ static void tz_log_remove(struct platform_device *pdev)
 	if (!tzdbg.is_encrypted_log_enabled)
 		kfree(tzdbg.diag_buf);
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-	return 0;
+	return;
 #endif
 }
 

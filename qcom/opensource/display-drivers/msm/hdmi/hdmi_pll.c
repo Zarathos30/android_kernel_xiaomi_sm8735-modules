@@ -205,7 +205,7 @@ error:
 #if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
 static void hdmi_pll_driver_remove(struct platform_device *pdev)
 #else
-static int hdmi_pll_driver_remove(struct platform_device *pdev)
+static void hdmi_pll_driver_remove(struct platform_device *pdev)
 #endif
 {
 	int rc = 0;
@@ -224,7 +224,7 @@ static int hdmi_pll_driver_remove(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 end:
 #if (KERNEL_VERSION(6, 12, 0) > LINUX_VERSION_CODE)
-	return rc;
+	return;
 #else
 	return;
 #endif

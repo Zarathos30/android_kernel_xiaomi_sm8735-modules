@@ -1427,7 +1427,7 @@ static const struct file_operations server_fops = {
 
 static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned long arg)
 {
-	int i, ret;
+	int ret;
 
 	struct si_object *object = filp->private_data;
 
@@ -1523,26 +1523,12 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 	/* TODO. Move this initialization to SI-CORE. */
 	u_req.result = OBJECT_ERROR_INVALID;
 
+	/* Objects returned here belong to userspace, not to a kernel client. */
+	oic->flags = OIC_FLAG_USERSPACE;
+
 	ret = si_object_do_invoke(oic, object, u_req.op, u, &u_req.result);
 	if (ret) {
 		pr_err("si_object_do_invoke failed %d, %d.\n", ret, u_req.result);
-
-		if (u_req.result) {
-			if (ret == -EINVAL || ret == -ENOMEM ||	ret == -ENOSPC) {
-
-				/* SI-CORE did not even starts the invocation. */
-
-				marshal_in_req_cleanup(u, 0);
-
-				for (i = 0; u[i].type; i++) {
-					if (u[i].type == SI_AT_IO &&
-						typeof_si_object(u[i].o) != SI_OT_USER)
-						put_si_object(u[i].o);
-				}
-
-				goto out_failed;
-			}
-		}
 
 		/* SI-CORE made an unsuccessful invocation. */
 		/* ret == -EINVAL || ret == -ENOMEM && !u_req.result: Marshal out failed.

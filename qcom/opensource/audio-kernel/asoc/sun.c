@@ -8,6 +8,7 @@
 #include <linux/delay.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
+#include <linux/i2c.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/io.h>
@@ -2600,7 +2601,7 @@ static char *fmt_single_name(struct device *dev, int *id)
 	if (dev_name(dev) == NULL)
 		return NULL;
 
-	strlcpy(name, dev_name(dev), NAME_SIZE);
+	strscpy(name, dev_name(dev), NAME_SIZE);
 
 	/* are we a "%s.%d" name (platform and SPI components) */
 	found = strstr(name, dev->driver->name);
@@ -2623,7 +2624,7 @@ static char *fmt_single_name(struct device *dev, int *id)
 
 			/* sanitize component name for DAI link creation */
 			snprintf(tmp, NAME_SIZE, "%s.%s", dev->driver->name, name);
-			strlcpy(name, tmp, NAME_SIZE);
+			strscpy(name, tmp, NAME_SIZE);
 		} else
 			*id = 0;
 	}
@@ -2800,6 +2801,18 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (!pdata->fsa_handle)
 		dev_dbg(&pdev->dev, "property %s not detected in node %s\n",
 			"fsa4480-i2c-handle", pdev->dev.of_node->full_name);
+	else if (of_device_is_available(pdata->fsa_handle)) {
+		struct i2c_client *fsa =
+			of_find_i2c_device_by_node(pdata->fsa_handle);
+		bool ready = fsa && i2c_get_clientdata(fsa);
+
+		if (fsa)
+			put_device(&fsa->dev);
+		if (!ready) {
+			ret = -EPROBE_DEFER;
+			goto err;
+		}
+	}
 
 	pdata->wcd_usbss_handle = of_parse_phandle(pdev->dev.of_node,
 						"wcd939x-i2c-handle", 0);
@@ -2891,7 +2904,7 @@ err:
 	return ret;
 }
 
-static int msm_asoc_machine_remove(struct platform_device *pdev)
+static void msm_asoc_machine_remove(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct msm_asoc_mach_data *pdata = NULL;
@@ -2906,8 +2919,6 @@ static int msm_asoc_machine_remove(struct platform_device *pdev)
 	msm_common_snd_deinit(common_pdata);
 	snd_event_master_deregister(&pdev->dev);
 	snd_soc_unregister_card(card);
-
-	return 0;
 }
 
 static struct platform_driver sun_asoc_machine_driver = {

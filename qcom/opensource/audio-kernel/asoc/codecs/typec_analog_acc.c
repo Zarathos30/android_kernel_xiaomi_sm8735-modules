@@ -5,7 +5,8 @@
 
 #include <linux/kernel.h>
 #include <linux/init.h>
-#include <linux/usb/ucsi_glink.h>
+#include <linux/of.h>
+#include <linux/soc/qcom/fsa4480-i2c.h>
 #include <linux/usb/typec.h>
 #include <sound/jack.h>
 #include <sound/soc.h>
@@ -19,7 +20,7 @@
 
 struct typec_analog_acc_priv {
 	int current_jack_type;
-	struct notifier_block ucsi_nb;
+	struct notifier_block fsa_nb;
 	struct snd_soc_jack typec_analog_jack;
 };
 
@@ -37,16 +38,14 @@ static int typec_analog_acc_event_changed(struct notifier_block *nb,
 					  unsigned long event, void *ptr)
 {
 	struct typec_analog_acc_priv *priv = NULL;
-	enum typec_accessory acc = TYPEC_ACCESSORY_NONE;
+	enum typec_accessory acc = event;
 
 	pr_info("%s: enter\n", __func__);
 
-	priv = container_of(nb, struct typec_analog_acc_priv, ucsi_nb);
+	priv = container_of(nb, struct typec_analog_acc_priv, fsa_nb);
 	if (!priv) {
 		pr_err("%s: priv is NULL\n", __func__);
 	}
-
-	acc = ((struct ucsi_glink_constat_info *)ptr)->acc;
 
 	pr_info("%s: acc = %d", __func__, acc);
 
@@ -77,6 +76,7 @@ static int typec_analog_acc_event_changed(struct notifier_block *nb,
 
 int typec_analog_acc_init(struct snd_soc_component *component)
 {
+	struct device_node *fsa_node;
 	int ret = 0;
 
 	pr_info("%s: enter\n", __func__);
@@ -86,15 +86,8 @@ int typec_analog_acc_init(struct snd_soc_component *component)
 		pr_err("%s: acc_priv is NULL\n", __func__);
 	}
 
-	acc_priv->ucsi_nb.notifier_call = typec_analog_acc_event_changed;
-	acc_priv->ucsi_nb.priority = 0;
-	ret = register_ucsi_glink_notifier(&acc_priv->ucsi_nb);
-	if (ret) {
-		pr_err("%s: ucsi glink notifier registration failed: %d\n",
-		       __func__, ret);
-		goto err;
-	}
-
+	acc_priv->fsa_nb.notifier_call = typec_analog_acc_event_changed;
+	acc_priv->fsa_nb.priority = 0;
 	ret = snd_soc_card_jack_new(component->card, "Typec_analog Jack",
 				    JACK_TYPEC_ANALOG_MASK,
 				    &acc_priv->typec_analog_jack);
@@ -102,6 +95,17 @@ int typec_analog_acc_init(struct snd_soc_component *component)
 		pr_err("%s: Failed to create new jack Typec_analog Jack: %d\n",
 		       __func__, ret);
 		goto err;
+	}
+
+	/* This reports right away if a headset is already in, so the jack must exist. */
+	fsa_node = of_parse_phandle(component->card->dev->of_node,
+				    "fsa4480-i2c-handle", 0);
+	ret = fsa4480_reg_notifier(&acc_priv->fsa_nb, fsa_node);
+	of_node_put(fsa_node);
+	if (ret) {
+		pr_err("%s: fsa4480 notifier registration failed: %d\n",
+		       __func__, ret);
+		ret = 0;
 	}
 
 	pr_info("%s: exit\n", __func__);

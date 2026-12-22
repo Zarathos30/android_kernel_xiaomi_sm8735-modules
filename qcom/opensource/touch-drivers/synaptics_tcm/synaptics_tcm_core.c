@@ -3682,7 +3682,7 @@ err_enable_irq:
 }
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0))
-static int syna_tcm_remove(struct platform_device *pdev)
+static void syna_tcm_remove(struct platform_device *pdev)
 #else
 static void syna_tcm_remove(struct platform_device *pdev)
 #endif
@@ -3776,7 +3776,7 @@ static void syna_tcm_remove(struct platform_device *pdev)
 
 	kfree(tcm_hcd);
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0))
-	return 0;
+	return;
 #else
 	return;
 #endif

@@ -86,7 +86,7 @@
 #include <glib.h>
 #define strlcpy g_strlcpy
 #else
-size_t strlcpy(char* dst, const char* src, size_t size);
+size_t strscpy(char* dst, const char* src, size_t size);
 #endif
 #endif
 

@@ -1569,7 +1569,7 @@ bail:
 #if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
 static void hdmi_display_remove(struct platform_device *pdev)
 #else
-static int hdmi_display_remove(struct platform_device *pdev)
+static void hdmi_display_remove(struct platform_device *pdev)
 #endif
 {
 	int rc = 0;
@@ -1592,7 +1592,7 @@ static int hdmi_display_remove(struct platform_device *pdev)
 	kfree(hdmi);
 end:
 #if (KERNEL_VERSION(6, 12, 0) > LINUX_VERSION_CODE)
-	return rc;
+	return;
 #else
 	return;
 #endif

@@ -488,7 +488,6 @@ const struct file_operations disp_log_fops = {
 	.write = mi_disp_log_write,
 	.release = mi_disp_log_release,
 	.poll = mi_disp_log_poll,
-	.llseek = no_llseek,
 };
 
 static ssize_t info_show(struct device *device, struct device_attribute *attr,

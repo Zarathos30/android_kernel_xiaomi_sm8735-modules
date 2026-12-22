@@ -4655,7 +4655,7 @@ err_drm_init_wait:
 	kfree(rmi4_data);
 }
 
-static int synaptics_rmi4_remove(struct platform_device *pdev)
+static void synaptics_rmi4_remove(struct platform_device *pdev)
 {
 	unsigned char attr_count;
 	struct synaptics_rmi4_data *rmi4_data = platform_get_drvdata(pdev);
@@ -4735,8 +4735,6 @@ static int synaptics_rmi4_remove(struct platform_device *pdev)
 	destroy_workqueue(rmi4_data->rmi4_probe_wq);
 
 	kfree(rmi4_data);
-
-	return 0;
 }
 
 #ifdef CONFIG_DRM

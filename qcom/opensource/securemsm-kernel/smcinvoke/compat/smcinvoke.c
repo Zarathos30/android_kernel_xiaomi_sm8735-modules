@@ -3252,7 +3252,7 @@ exit_destroy_wkthread:
 }
 
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-static int smcinvoke_remove(struct platform_device *pdev)
+static void smcinvoke_remove(struct platform_device *pdev)
 #else
 static void smcinvoke_remove(struct platform_device *pdev)
 #endif
@@ -3265,7 +3265,7 @@ static void smcinvoke_remove(struct platform_device *pdev)
 	class_destroy(driver_class);
 	unregister_chrdev_region(smcinvoke_device_no, count);
 #if KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE
-	return 0;
+	return;
 #endif
 }
 

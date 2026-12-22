@@ -3370,7 +3370,7 @@ static int ubwcp_probe(struct platform_device *pdev)
 }
 
 /* top level ubwcp device remove function */
-static int ubwcp_remove(struct platform_device *pdev)
+static void ubwcp_remove(struct platform_device *pdev)
 {
 	const char *compatible = "";
 
@@ -3380,16 +3380,19 @@ static int ubwcp_remove(struct platform_device *pdev)
 	 *  also should turn off power?
 	 */
 
-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,ubwcp"))
-		return qcom_ubwcp_remove(pdev);
-	else if (of_device_is_compatible(pdev->dev.of_node, "qcom,ubwcp-context-bank-desc"))
-		return ubwcp_remove_cb_desc(pdev);
-	else if (of_device_is_compatible(pdev->dev.of_node, "qcom,ubwcp-context-bank-buf"))
-		return ubwcp_remove_cb_buf(pdev);
+	if (of_device_is_compatible(pdev->dev.of_node, "qcom,ubwcp")) {
+		qcom_ubwcp_remove(pdev);
+		return;
+	} else if (of_device_is_compatible(pdev->dev.of_node, "qcom,ubwcp-context-bank-desc")) {
+		ubwcp_remove_cb_desc(pdev);
+		return;
+	} else if (of_device_is_compatible(pdev->dev.of_node, "qcom,ubwcp-context-bank-buf")) {
+		ubwcp_remove_cb_buf(pdev);
+		return;
+	}
 
 	of_property_read_string(pdev->dev.of_node, "compatible", &compatible);
 	ERR("unknown device: %s", compatible);
-	return -EINVAL;
 }
 
 
