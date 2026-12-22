@@ -73,7 +73,9 @@
 //add for smartpa compatible begin
 #define PA_NAME_MAX  24
 #define  SMARTPA_MAX_NUM  4
-static int probe_cout = 0;
+#define  SMARTPA_NUM  2
+#define  SMARTPA_WAIT_MS  5000
+static unsigned long smartpa_deadline;
 static char smartpa_num = 0;
 static char smartpa_type[PA_NAME_MAX] = "none";
 #if defined(CONFIG_TARGET_PRODUCT_YUPEI)
@@ -2744,11 +2746,14 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 				"qcom,dedicated-wsa2", NULL);
 
 	//add for smartpa compatible begin
-	if (probe_cout == 0) {
-		smartpa_dai_link_select();
-		smartpa_sysfs_init();
+	smartpa_sysfs_init();
+	if (!smartpa_deadline)
+		smartpa_deadline = jiffies + msecs_to_jiffies(SMARTPA_WAIT_MS);
+	if (smartpa_count < SMARTPA_NUM && time_before(jiffies, smartpa_deadline)) {
+		ret = -EPROBE_DEFER;
+		goto err;
 	}
-	probe_cout++;
+	smartpa_dai_link_select();
 	//end for smartpa compatibe end
 
 	card = populate_snd_card_dailinks(&pdev->dev, pdata->wsa_max_devs);
