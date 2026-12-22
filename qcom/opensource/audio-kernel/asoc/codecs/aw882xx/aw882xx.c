@@ -2026,7 +2026,7 @@ static struct snd_soc_dai_driver aw882xx_dai[] = {
 		.playback = {
 			.stream_name = "Speaker_Playback",
 			.channels_min = 1,
-			.channels_max = 2,
+			.channels_max = 4,
 			.rates = SNDRV_PCM_RATE_8000_48000 | SNDRV_PCM_RATE_96000,
 			.formats = (SNDRV_PCM_FMTBIT_S16_LE |
 				SNDRV_PCM_FMTBIT_S24_LE |
@@ -2957,7 +2957,8 @@ static int aw882xx_i2c_probe(struct i2c_client *i2c,
 	}
 
 	/*get gpio resource*/
-	aw882xx_gpio_request(aw882xx);
+	if (aw882xx_gpio_request(aw882xx) == -EBUSY)
+		return -EPROBE_DEFER;
 
 	/* hardware reset */
 	aw882xx_hw_reset(aw882xx);
