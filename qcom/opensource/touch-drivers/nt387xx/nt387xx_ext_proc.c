@@ -1,8 +1,8 @@
 /*
- * Copyright (C) 2010 - 2022 Novatek, Inc.
+ * Copyright (C) 2024 Novatek, Inc.
  *
- * $Revision: 102158 $
- * $Date: 2022-07-07 11:10:06 +0800 (週四, 07 七月 2022) $
+ * $Revision: 142039 $
+ * $Date: 2024-06-07 09:48:12 +0800 (週五, 07 六月 2024) $
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,31 +19,28 @@
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 
-#include "nt36xxx.h"
+#include "nt387xx.h"
 
-#if NVT_TOUCH_EXT_PROC
 #define NVT_FW_VERSION "nvt_fw_version"
 #define NVT_BASELINE "nvt_baseline"
 #define NVT_RAW "nvt_raw"
 #define NVT_DIFF "nvt_diff"
-#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 #define NVT_XIAOMI_LOCKDOWN_INFO "tp_lockdown_info"
-#endif /* #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE */
 
-//thp start 6.9
-#if TOUCH_THP_SUPPORT
 #define NVT_EVENTBUF_DEBUG "nvt_eventbuf_debug"
 #define XM_HTC_OP_MODE "xm_htc_op_mode"
 #define XM_HTC_IDLE_WAKE_TH "xm_htc_idle_wake_th"
+#define XM_HTC_STYLUS_ENABLE "xm_htc_stylus_enable"
+#define XM_HTC_STYLUS_ONLY "xm_htc_stylus_only"
 #define XM_HTC_RAW_DATA_TYPE "xm_htc_raw_data_type"
 #define XM_HTC_GESTURE_SWITCH "xm_htc_gesture_switch"
-#define XM_HTC_FOD_ENABLE "xm_htc_fod_enable"
 #define XM_HTC_SW_RESET "xm_htc_sw_reset"
 #define XM_HTC_FH_ENABLE "xm_htc_fh_enable" /* frequency hopping enable */
 #define XM_HTC_SCAN_FREQ_NO "xm_htc_scan_freq_no"
 #define XM_HTC_SCAN_FREQ "xm_htc_scan_freq"
 #define XM_HTC_REPORT_RATE "xm_htc_report_rate"
-#define XM_HTC_CALIBRATION "xm_htc_calibration"
+#define XM_HTC_PEN_SCAN_RATE "xm_htc_pen_scan_rate"
+#define XM_HTC_MC_CALIBRATION_EN "xm_htc_mc_calibration_en"
 #define XM_HTC_INT_STATE "xm_htc_int_state"
 #define XM_HTC_SINGLE_STEP "xm_htc_single_step"
 #define XM_HTC_GAME_MODE "xm_htc_game_mode"
@@ -55,9 +52,13 @@
 #define XM_HTC_REPORT_COORDINATE "xm_htc_report_coordinate"
 #define XM_HTC_IDLE_BASELINE_UPDATE "xm_htc_idle_baseline_update"
 #define XM_HTC_CLICK_GESTURE_ENABLE "xm_htc_click_gesture_enable"
+#define XM_HTC_BASE_REFRESH_ENABLE "xm_htc_base_refresh_enable"
+#define XM_HTC_THP_BASE_TRACE_FLAG "xm_htc_thp_base_trace_flag"
 #define XM_HTC_IDLE_HIGH_BASE_EN "xm_htc_idle_high_base_en"
-#endif /* #if TOUCH_THP_SUPPORT */
-//thp end 6.9
+#define XM_HTC_FOD_ENABLE "xm_htc_fod_enable"
+#define XM_HTC_MC_SCAN_EN "xm_htc_mc_scan_en"
+#define XM_HTC_SC_SCAN_EN "xm_htc_sc_scan_en"
+#define XM_HTC_NONUI_TP_ON_OFF "xm_htc_nonui_tp_on_off"
 
 #define NORMAL_MODE 0x00
 #define TEST_MODE_2 0x22
@@ -72,24 +73,20 @@ static struct proc_dir_entry *NVT_proc_fw_version_entry;
 static struct proc_dir_entry *NVT_proc_baseline_entry;
 static struct proc_dir_entry *NVT_proc_raw_entry;
 static struct proc_dir_entry *NVT_proc_diff_entry;
-#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
-extern ssize_t mi_dsi_panel_lockdown_info_read(unsigned char *plockdowninfo);
-#endif /* #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE */
-
-//thp start 6.9
-#if TOUCH_THP_SUPPORT
 static struct proc_dir_entry *NVT_proc_eventbuf_debug_entry;
 static struct proc_dir_entry *XM_HTC_proc_op_mode_entry;
 static struct proc_dir_entry *XM_HTC_proc_idle_wake_th_entry;
+static struct proc_dir_entry *XM_HTC_proc_stylus_enable_entry;
+static struct proc_dir_entry *XM_HTC_proc_stylus_only_entry;
 static struct proc_dir_entry *XM_HTC_proc_raw_data_type_entry;
 static struct proc_dir_entry *XM_HTC_proc_gesture_switch_entry;
-static struct proc_dir_entry *XM_HTC_proc_fod_enable_entry;
 static struct proc_dir_entry *XM_HTC_proc_sw_reset_entry;
 static struct proc_dir_entry *XM_HTC_proc_fh_enable_entry;
 static struct proc_dir_entry *XM_HTC_proc_scan_freq_no_entry;
 static struct proc_dir_entry *XM_HTC_proc_scan_freq_entry;
 static struct proc_dir_entry *XM_HTC_proc_report_rate_entry;
-static struct proc_dir_entry *XM_HTC_proc_calibration_entry;
+static struct proc_dir_entry *XM_HTC_proc_pen_scan_rate_entry;
+static struct proc_dir_entry *XM_HTC_proc_mc_calibration_en_entry;
 static struct proc_dir_entry *XM_HTC_proc_int_state_entry;
 static struct proc_dir_entry *XM_HTC_proc_single_step_entry;
 static struct proc_dir_entry *XM_HTC_proc_game_mode_entry;
@@ -101,9 +98,13 @@ static struct proc_dir_entry *XM_HTC_proc_filter_level_entry;
 static struct proc_dir_entry *XM_HTC_proc_report_coordinate_entry;
 static struct proc_dir_entry *XM_HTC_proc_idle_baseline_update_entry;
 static struct proc_dir_entry *XM_HTC_proc_click_gesture_enable_entry;
+static struct proc_dir_entry *XM_HTC_proc_base_refresh_enable_entry;
+static struct proc_dir_entry *XM_HTC_proc_thp_base_trace_flag_entry;
 static struct proc_dir_entry *XM_HTC_proc_idle_high_base_en_entry;
-#endif /* #if TOUCH_THP_SUPPORT */
-//thp end 6.9
+static struct proc_dir_entry *XM_HTC_proc_fod_enable_entry;
+static struct proc_dir_entry *XM_HTC_proc_mc_scan_en_entry;
+static struct proc_dir_entry *XM_HTC_proc_sc_scan_en_entry;
+static struct proc_dir_entry *XM_HTC_proc_nonui_tp_on_off_entry;
 
 /*******************************************************
 Description:
@@ -238,32 +239,16 @@ void nvt_read_mdata(uint32_t xdata_addr, uint32_t xdata_btn_addr)
 				     256 * xdata_tmp[dummy_len + i * 2 + 1]);
 	}
 
-#if TOUCH_KEY_NUM > 0
-	//read button xdata : step3
-	//---change xdata index---
-	nvt_set_page(xdata_btn_addr);
-
-	//---read data---
-	buf[0] = (xdata_btn_addr & 0xFF);
-	CTP_SPI_READ(ts->client, buf, (TOUCH_KEY_NUM * 2 + 1));
-
-	//---2bytes-to-1data---
-	for (i = 0; i < TOUCH_KEY_NUM; i++) {
-		xdata[ts->x_num * ts->y_num + i] =
-			(int16_t)(buf[1 + i * 2] + 256 * buf[1 + i * 2 + 1]);
-	}
-#endif
-
 	//---set xdata index to EVENT BUF ADDR---
 	nvt_set_page(ts->mmap->EVENT_BUF_ADDR);
 }
 
 /*******************************************************
 Description:
-    Novatek touchscreen get meta data function.
+	Novatek touchscreen get meta data function.
 
 return:
-    n.a.
+	n.a.
 *******************************************************/
 void nvt_get_mdata(int32_t *buf, uint8_t *m_x_num, uint8_t *m_y_num)
 {
@@ -391,13 +376,6 @@ static int32_t c_show(struct seq_file *m, void *v)
 		seq_puts(m, "\n");
 	}
 
-#if TOUCH_KEY_NUM > 0
-	for (i = 0; i < TOUCH_KEY_NUM; i++) {
-		seq_printf(m, "%6d,", xdata[ts->x_num * ts->y_num + i]);
-	}
-	seq_puts(m, "\n");
-#endif
-
 	seq_printf(m, "\n\n");
 	return 0;
 }
@@ -473,10 +451,6 @@ static int32_t nvt_fw_version_open(struct inode *inode, struct file *file)
 
 	NVT_LOG("++\n");
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	if (nvt_get_fw_info()) {
 		mutex_unlock(&ts->lock);
 		return -EAGAIN;
@@ -489,22 +463,12 @@ static int32_t nvt_fw_version_open(struct inode *inode, struct file *file)
 	return seq_open(file, &nvt_fw_version_seq_ops);
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops nvt_fw_version_fops = {
 	.proc_open = nvt_fw_version_open,
 	.proc_read = seq_read,
 	.proc_lseek = seq_lseek,
 	.proc_release = seq_release,
 };
-#else
-static const struct file_operations nvt_fw_version_fops = {
-	.owner = THIS_MODULE,
-	.open = nvt_fw_version_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
-};
-#endif
 
 /*******************************************************
 Description:
@@ -520,10 +484,6 @@ static int32_t nvt_baseline_open(struct inode *inode, struct file *file)
 	}
 
 	NVT_LOG("++\n");
-
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	if (nvt_clear_fw_status()) {
 		mutex_unlock(&ts->lock);
@@ -553,22 +513,12 @@ static int32_t nvt_baseline_open(struct inode *inode, struct file *file)
 	return seq_open(file, &nvt_seq_ops);
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops nvt_baseline_fops = {
 	.proc_open = nvt_baseline_open,
 	.proc_read = seq_read,
 	.proc_lseek = seq_lseek,
 	.proc_release = seq_release,
 };
-#else
-static const struct file_operations nvt_baseline_fops = {
-	.owner = THIS_MODULE,
-	.open = nvt_baseline_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
-};
-#endif
 
 /*******************************************************
 Description:
@@ -584,10 +534,6 @@ static int32_t nvt_raw_open(struct inode *inode, struct file *file)
 	}
 
 	NVT_LOG("++\n");
-
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	if (nvt_clear_fw_status()) {
 		mutex_unlock(&ts->lock);
@@ -622,22 +568,12 @@ static int32_t nvt_raw_open(struct inode *inode, struct file *file)
 	return seq_open(file, &nvt_seq_ops);
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops nvt_raw_fops = {
 	.proc_open = nvt_raw_open,
 	.proc_read = seq_read,
 	.proc_lseek = seq_lseek,
 	.proc_release = seq_release,
 };
-#else
-static const struct file_operations nvt_raw_fops = {
-	.owner = THIS_MODULE,
-	.open = nvt_raw_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
-};
-#endif
 
 /*******************************************************
 Description:
@@ -653,10 +589,6 @@ static int32_t nvt_diff_open(struct inode *inode, struct file *file)
 	}
 
 	NVT_LOG("++\n");
-
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	if (nvt_clear_fw_status()) {
 		mutex_unlock(&ts->lock);
@@ -691,25 +623,12 @@ static int32_t nvt_diff_open(struct inode *inode, struct file *file)
 	return seq_open(file, &nvt_seq_ops);
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops nvt_diff_fops = {
 	.proc_open = nvt_diff_open,
 	.proc_read = seq_read,
 	.proc_lseek = seq_lseek,
 	.proc_release = seq_release,
 };
-#else
-static const struct file_operations nvt_diff_fops = {
-	.owner = THIS_MODULE,
-	.open = nvt_diff_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
-};
-#endif
-
-//thp start 6.9
-#if TOUCH_THP_SUPPORT
 static ssize_t nvt_eventbuf_debug_read(struct file *file, char __user *buff,
 				       size_t count, loff_t *offp)
 {
@@ -726,23 +645,16 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops nvt_eventbuf_debug_fops = {
 	.proc_read = nvt_eventbuf_debug_read,
 };
-#else
-static const struct file_operations nvt_eventbuf_debug_fops = {
-	.owner = THIS_MODULE,
-	.read = nvt_eventbuf_debug_read,
-};
-#endif
 
 int32_t nvt_set_extend_custom_cmd(uint8_t sub_cmd, int16_t value)
 {
 	int32_t ret = 0;
 	uint8_t buf[8] = { 0 };
 	int32_t i = 0;
-	int32_t retry = 10;
+	int32_t retry = 50;
 
 	if (ts->xm_htc_sw_reset) {
 		NVT_ERR("ts->xm_htc_sw_reset=%d\n", ts->xm_htc_sw_reset);
@@ -778,7 +690,7 @@ int32_t nvt_set_extend_custom_cmd(uint8_t sub_cmd, int16_t value)
 			}
 		}
 
-		usleep_range(10000, 11000);
+		usleep_range(2000, 3000);
 
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0xFF;
@@ -797,6 +709,7 @@ int32_t nvt_set_extend_custom_cmd(uint8_t sub_cmd, int16_t value)
 		nvt_read_fw_history_all();
 		nvt_read_print_fw_flow_debug_message();
 	} else {
+		NVT_LOG("--, send cmd success, tried %d times\n", i);
 		ret = 0;
 	}
 
@@ -809,7 +722,7 @@ int32_t nvt_get_extend_custom_cmd(uint8_t sub_cmd, int16_t *value)
 	int32_t ret = 0;
 	uint8_t buf[8] = { 0 };
 	int32_t i = 0;
-	int32_t retry = 10;
+	int32_t retry = 50;
 
 	if (ts->xm_htc_sw_reset) {
 		NVT_ERR("ts->xm_htc_sw_reset=%d\n", ts->xm_htc_sw_reset);
@@ -842,7 +755,7 @@ int32_t nvt_get_extend_custom_cmd(uint8_t sub_cmd, int16_t *value)
 			}
 		}
 
-		usleep_range(10000, 11000);
+		usleep_range(2000, 3000);
 
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0xFF;
@@ -880,8 +793,10 @@ int32_t nvt_xm_htc_set_op_mode(int16_t op_mode)
 {
 	int32_t ret = 0;
 
-	NVT_LOG("++, set op_mode: %d\n", op_mode);
-	ret = nvt_set_extend_custom_cmd(0x01, op_mode);
+	NVT_LOG("++\n");
+
+	NVT_LOG("set op_mode: %d\n", op_mode);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_0_TYPE, op_mode);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -937,16 +852,12 @@ static ssize_t xm_htc_op_mode_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_op_mode(&op_mode);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "op_mode: %d\n", op_mode);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -995,10 +906,6 @@ static ssize_t xm_htc_op_mode_proc_write(struct file *filp,
 			goto out;
 		}
 
-#if NVT_TOUCH_ESD_PROTECT
-		nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 		nvt_xm_htc_set_op_mode(op_mode);
 
 		mutex_unlock(&ts->lock);
@@ -1015,27 +922,19 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_op_mode_fops = {
 	.proc_read = xm_htc_op_mode_proc_read,
 	.proc_write = xm_htc_op_mode_proc_write,
 };
-#else
-static const struct file_operations xm_htc_op_mode_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_op_mode_proc_read,
-	.write = xm_htc_op_mode_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_idle_wake_th(int16_t idle_wake_th)
 {
 	int32_t ret = 0;
 
 	NVT_LOG("++\n");
-	NVT_LOG("set idle_wake_th: %d\n", idle_wake_th);
-	ret = nvt_set_extend_custom_cmd(0x02, idle_wake_th);
 
+	NVT_LOG("set idle_wake_th: %d\n", idle_wake_th);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_1_TYPE, idle_wake_th);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -1092,17 +991,13 @@ static ssize_t xm_htc_idle_wake_th_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_idle_wake_th(&idle_wake_th);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "idle_wake_th: %d\n",
 		       idle_wake_th);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -1156,10 +1051,6 @@ static ssize_t xm_htc_idle_wake_th_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_idle_wake_th(idle_wake_th);
 
 	mutex_unlock(&ts->lock);
@@ -1172,18 +1063,291 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_idle_wake_th_fops = {
 	.proc_read = xm_htc_idle_wake_th_proc_read,
 	.proc_write = xm_htc_idle_wake_th_proc_write,
 };
-#else
-static const struct file_operations xm_htc_idle_wake_th_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_idle_wake_th_proc_read,
-	.write = xm_htc_idle_wake_th_proc_write,
+
+int32_t nvt_xm_htc_set_stylus_enable(int16_t stylus_enable)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	NVT_LOG("set stylus_enable: %d\n", stylus_enable);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_2_TYPE, stylus_enable);
+	if (ret < 0) {
+		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+int32_t nvt_xm_htc_get_stylus_enable(int16_t *stylus_enable)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	ret = nvt_get_extend_custom_cmd(0x04, stylus_enable);
+	if (ret < 0) {
+		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+	NVT_LOG("get stylus_enable: %d\n", *stylus_enable);
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static ssize_t xm_htc_stylus_enable_proc_read(struct file *filp,
+					      char __user *buf, size_t count,
+					      loff_t *f_pos)
+{
+	static int finished = 0;
+	int32_t cnt = 0;
+	int32_t len = 0;
+	int16_t stylus_enable;
+	char tmp_buf[64];
+
+	NVT_LOG("++\n");
+
+	/*
+	* We return 0 to indicate end of file, that we have
+	* no more information. Otherwise, processes will
+	* continue to read from us in an endless loop.
+	*/
+	if (finished) {
+		NVT_LOG("read END\n");
+		finished = 0;
+		return 0;
+	}
+	finished = 1;
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+
+	nvt_xm_htc_get_stylus_enable(&stylus_enable);
+
+	mutex_unlock(&ts->lock);
+
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "stylus_enable: %d\n",
+		       stylus_enable);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
+		NVT_ERR("copy_to_user() error!\n");
+		return -EFAULT;
+	}
+	buf += cnt;
+	len += cnt;
+
+	NVT_LOG("--\n");
+	return len;
+}
+
+static ssize_t xm_htc_stylus_enable_proc_write(struct file *filp,
+					       const char __user *buf,
+					       size_t count, loff_t *f_pos)
+{
+	int32_t ret;
+	int32_t tmp;
+	int16_t stylus_enable;
+	char *tmp_buf = NULL;
+
+	NVT_LOG("++\n");
+
+	if (count == 0 || count > 2) {
+		NVT_ERR("Invalid value! count = %zu\n", count);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	tmp_buf = kzalloc(count + 1, GFP_KERNEL);
+	if (!tmp_buf) {
+		NVT_ERR("Allocate tmp_buf fail!\n");
+		ret = -ENOMEM;
+		goto out;
+	}
+	if (copy_from_user(tmp_buf, buf, count)) {
+		NVT_ERR("copy_from_user() error!\n");
+		ret = -EFAULT;
+		goto out;
+	}
+
+	ret = sscanf(tmp_buf, "%d", &tmp);
+	if (ret != 1) {
+		NVT_ERR("Invalid value! ret = %d\n", ret);
+		ret = -EINVAL;
+		goto out;
+	}
+	stylus_enable = (int16_t)tmp;
+	NVT_LOG("stylus_enable = %d\n", stylus_enable);
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		ret = -ERESTARTSYS;
+		goto out;
+	}
+
+	nvt_xm_htc_set_stylus_enable(stylus_enable);
+
+	mutex_unlock(&ts->lock);
+
+	ret = count;
+out:
+	if (tmp_buf)
+		kfree(tmp_buf);
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static const struct proc_ops xm_htc_stylus_enable_fops = {
+	.proc_read = xm_htc_stylus_enable_proc_read,
+	.proc_write = xm_htc_stylus_enable_proc_write,
 };
-#endif
+
+int32_t nvt_xm_htc_set_stylus_only(int16_t stylus_only)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+	NVT_LOG("set stylus_only: %d\n", stylus_only);
+
+	ret = nvt_set_extend_custom_cmd(IC_MODE_3_TYPE, stylus_only);
+	if (ret < 0) {
+		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+int32_t nvt_xm_htc_get_stylus_only(int16_t *stylus_only)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	ret = nvt_get_extend_custom_cmd(0x05, stylus_only);
+	if (ret < 0) {
+		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+	NVT_LOG("get stylus_only: %d\n", *stylus_only);
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static ssize_t xm_htc_stylus_only_proc_read(struct file *filp, char __user *buf,
+					    size_t count, loff_t *f_pos)
+{
+	static int finished = 0;
+	int32_t cnt = 0;
+	int32_t len = 0;
+	int16_t stylus_only;
+	char tmp_buf[64];
+
+	NVT_LOG("++\n");
+
+	/*
+	* We return 0 to indicate end of file, that we have
+	* no more information. Otherwise, processes will
+	* continue to read from us in an endless loop.
+	*/
+	if (finished) {
+		NVT_LOG("read END\n");
+		finished = 0;
+		return 0;
+	}
+	finished = 1;
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+
+	nvt_xm_htc_get_stylus_only(&stylus_only);
+
+	mutex_unlock(&ts->lock);
+
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "stylus_only: %d\n",
+		       stylus_only);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
+		NVT_ERR("copy_to_user() error!\n");
+		return -EFAULT;
+	}
+	buf += cnt;
+	len += cnt;
+
+	NVT_LOG("--\n");
+	return len;
+}
+
+static ssize_t xm_htc_stylus_only_proc_write(struct file *filp,
+					     const char __user *buf,
+					     size_t count, loff_t *f_pos)
+{
+	int32_t ret;
+	int32_t tmp;
+	int16_t stylus_only;
+	char *tmp_buf = NULL;
+
+	NVT_LOG("++\n");
+
+	if (count == 0 || count > 2) {
+		NVT_ERR("Invalid value! count = %zu\n", count);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	tmp_buf = kzalloc(count + 1, GFP_KERNEL);
+	if (!tmp_buf) {
+		NVT_ERR("Allocate tmp_buf fail!\n");
+		ret = -ENOMEM;
+		goto out;
+	}
+	if (copy_from_user(tmp_buf, buf, count)) {
+		NVT_ERR("copy_from_user() error!\n");
+		ret = -EFAULT;
+		goto out;
+	}
+
+	ret = sscanf(tmp_buf, "%d", &tmp);
+	if (ret != 1) {
+		NVT_ERR("Invalid value! ret = %d\n", ret);
+		ret = -EINVAL;
+		goto out;
+	}
+	stylus_only = (int16_t)tmp;
+	NVT_LOG("stylus_only = %d\n", stylus_only);
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		ret = -ERESTARTSYS;
+		goto out;
+	}
+
+	nvt_xm_htc_set_stylus_only(stylus_only);
+
+	mutex_unlock(&ts->lock);
+
+	ret = count;
+out:
+	if (tmp_buf)
+		kfree(tmp_buf);
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static const struct proc_ops xm_htc_stylus_only_fops = {
+	.proc_read = xm_htc_stylus_only_proc_read,
+	.proc_write = xm_htc_stylus_only_proc_write,
+};
 
 int32_t nvt_xm_htc_set_raw_data_type(int16_t raw_data_type)
 {
@@ -1192,7 +1356,7 @@ int32_t nvt_xm_htc_set_raw_data_type(int16_t raw_data_type)
 	NVT_LOG("++\n");
 	NVT_LOG("set raw_data_type: %d\n", raw_data_type);
 
-	ret = nvt_set_extend_custom_cmd(0x06, raw_data_type);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_4_TYPE, raw_data_type);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -1249,17 +1413,13 @@ static ssize_t xm_htc_raw_data_type_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_raw_data_type(&raw_data_type);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "raw_data_type: %d\n",
 		       raw_data_type);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -1313,10 +1473,6 @@ static ssize_t xm_htc_raw_data_type_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_raw_data_type(raw_data_type);
 
 	mutex_unlock(&ts->lock);
@@ -1329,25 +1485,19 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_raw_data_type_fops = {
 	.proc_read = xm_htc_raw_data_type_proc_read,
 	.proc_write = xm_htc_raw_data_type_proc_write,
 };
-#else
-static const struct file_operations xm_htc_raw_data_type_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_raw_data_type_proc_read,
-	.write = xm_htc_raw_data_type_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_gesture_switch(int16_t gesture_switch)
 {
 	int32_t ret = 0;
 
-	NVT_LOG("++, set gesture_switch: 0x%04X\n", gesture_switch);
-	ret = nvt_set_extend_custom_cmd(0x1E, gesture_switch);
+	NVT_LOG("++\n");
+
+	NVT_LOG("set gesture_switch: 0x%04X\n", gesture_switch);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_27_TYPE, gesture_switch);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -1355,7 +1505,6 @@ int32_t nvt_xm_htc_set_gesture_switch(int16_t gesture_switch)
 
 out:
 	NVT_LOG("--\n");
-
 	return ret;
 }
 
@@ -1373,6 +1522,7 @@ int32_t nvt_xm_htc_get_gesture_switch(int16_t *gesture_switch)
 	NVT_LOG("get gesture_switch: %d\n", *gesture_switch);
 
 out:
+	NVT_LOG("--\n");
 	return ret;
 }
 
@@ -1404,17 +1554,13 @@ static ssize_t xm_htc_gesture_switch_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_gesture_switch(&gesture_switch);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "gesture_switch: %d\n",
 		       gesture_switch);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -1468,10 +1614,6 @@ static ssize_t xm_htc_gesture_switch_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_gesture_switch(gesture_switch);
 
 	mutex_unlock(&ts->lock);
@@ -1484,164 +1626,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_gesture_switch_fops = {
 	.proc_read = xm_htc_gesture_switch_proc_read,
 	.proc_write = xm_htc_gesture_switch_proc_write,
 };
-#else
-static const struct file_operations xm_htc_gesture_switch_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_gesture_switch_proc_read,
-	.write = xm_htc_gesture_switch_proc_write,
-};
-#endif
-
-int32_t nvt_xm_htc_set_fod_enable(int16_t fod_enable)
-{
-	int32_t ret = 0;
-
-	NVT_LOG("++, set fod_enable: %d\n", fod_enable);
-	ret = nvt_set_extend_custom_cmd(0x1A, fod_enable);
-	if (ret < 0)
-		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
-	NVT_LOG("--\n");
-
-	return ret;
-}
-
-int32_t nvt_xm_htc_get_fod_enable(int16_t *fod_enable)
-{
-	int32_t ret = 0;
-
-	NVT_LOG("++\n");
-
-	ret = nvt_get_extend_custom_cmd(0x1A, fod_enable);
-	if (ret < 0) {
-		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
-		goto out;
-	}
-	NVT_LOG("get fod_enable: %d\n", *fod_enable);
-
-out:
-	NVT_LOG("--\n");
-	return ret;
-}
-
-static ssize_t xm_htc_fod_enable_proc_read(struct file *filp, char __user *buf,
-					   size_t count, loff_t *f_pos)
-{
-	static int finished = 0;
-	int32_t cnt = 0;
-	int32_t len = 0;
-	int16_t fod_enable;
-	char tmp_buf[64];
-
-	NVT_LOG("++\n");
-
-	if (finished) {
-		NVT_LOG("read END\n");
-		finished = 0;
-		return 0;
-	}
-	finished = 1;
-
-	if (mutex_lock_interruptible(&ts->lock)) {
-		return -ERESTARTSYS;
-	}
-
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
-	nvt_xm_htc_get_fod_enable(&fod_enable);
-
-	mutex_unlock(&ts->lock);
-
-	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "fod_enable: %d\n",
-		       fod_enable);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
-		NVT_ERR("copy_to_user() error!\n");
-		return -EFAULT;
-	}
-	buf += cnt;
-	len += cnt;
-
-	NVT_LOG("--\n");
-	return len;
-}
-
-static ssize_t xm_htc_fod_enable_proc_write(struct file *filp,
-					    const char __user *buf,
-					    size_t count, loff_t *f_pos)
-{
-	int32_t ret;
-	int32_t tmp;
-	int16_t fod_enable;
-	char *tmp_buf = NULL;
-
-	NVT_LOG("++\n");
-
-	if (count == 0 || count > 2) {
-		NVT_ERR("Invalid value! count = %zu\n", count);
-		ret = -EINVAL;
-		goto out;
-	}
-
-	tmp_buf = kzalloc(count + 1, GFP_KERNEL);
-	if (!tmp_buf) {
-		NVT_ERR("Allocate tmp_buf fail!\n");
-		ret = -ENOMEM;
-		goto out;
-	}
-	if (copy_from_user(tmp_buf, buf, count)) {
-		NVT_ERR("copy_from_user() error!\n");
-		ret = -EFAULT;
-		goto out;
-	}
-
-	ret = sscanf(tmp_buf, "%d", &tmp);
-	if (ret != 1) {
-		NVT_ERR("Invalid value! ret = %d\n", ret);
-		ret = -EINVAL;
-		goto out;
-	}
-	fod_enable = (int16_t)tmp;
-	NVT_LOG("fod_enable = %d\n", fod_enable);
-
-	if (mutex_lock_interruptible(&ts->lock)) {
-		ret = -ERESTARTSYS;
-		goto out;
-	}
-
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
-	nvt_xm_htc_set_fod_enable(fod_enable);
-
-	mutex_unlock(&ts->lock);
-
-	ret = count;
-out:
-	if (tmp_buf)
-		kfree(tmp_buf);
-	NVT_LOG("--\n");
-	return ret;
-}
-
-#ifdef HAVE_PROC_OPS
-static const struct proc_ops xm_htc_fod_enable_fops = {
-	.proc_read = xm_htc_fod_enable_proc_read,
-	.proc_write = xm_htc_fod_enable_proc_write,
-};
-#else
-static const struct file_operations xm_htc_fod_enable_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_fod_enable_proc_read,
-	.write = xm_htc_fod_enable_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_sw_reset(int16_t sw_reset)
 {
@@ -1697,16 +1685,12 @@ static ssize_t xm_htc_sw_reset_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_sw_reset(&sw_reset);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "sw_reset: %d\n", sw_reset);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -1760,10 +1744,6 @@ static ssize_t xm_htc_sw_reset_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_sw_reset(sw_reset);
 
 	mutex_unlock(&ts->lock);
@@ -1776,25 +1756,17 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_sw_reset_fops = {
 	.proc_read = xm_htc_sw_reset_proc_read,
 	.proc_write = xm_htc_sw_reset_proc_write,
 };
-#else
-static const struct file_operations xm_htc_sw_reset_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_sw_reset_proc_read,
-	.write = xm_htc_sw_reset_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_fh_enable(int16_t fh_enable)
 {
 	int32_t ret = 0;
 
 	NVT_LOG("++, set fh_enable: %d\n", fh_enable);
-	ret = nvt_set_extend_custom_cmd(0x07, fh_enable);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_5_TYPE, fh_enable);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -1850,16 +1822,12 @@ static ssize_t xm_htc_fh_enable_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_fh_enable(&fh_enable);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "fh_enable: %d\n", fh_enable);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -1913,10 +1881,6 @@ static ssize_t xm_htc_fh_enable_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_fh_enable(fh_enable);
 
 	mutex_unlock(&ts->lock);
@@ -1929,18 +1893,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_fh_enable_fops = {
 	.proc_read = xm_htc_fh_enable_proc_read,
 	.proc_write = xm_htc_fh_enable_proc_write,
 };
-#else
-static const struct file_operations xm_htc_fh_enable_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_fh_enable_proc_read,
-	.write = xm_htc_fh_enable_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_scan_freq_no(int16_t scan_freq_no)
 {
@@ -1949,7 +1905,7 @@ int32_t nvt_xm_htc_set_scan_freq_no(int16_t scan_freq_no)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set scan_freq_no: %d\n", scan_freq_no);
-	ret = nvt_set_extend_custom_cmd(0x08, scan_freq_no);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_6_TYPE, scan_freq_no);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -2006,17 +1962,13 @@ static ssize_t xm_htc_scan_freq_no_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_scan_freq_no(&scan_freq_no);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "scan_freq_no: %d\n",
 		       scan_freq_no);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2070,10 +2022,6 @@ static ssize_t xm_htc_scan_freq_no_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_scan_freq_no(scan_freq_no);
 
 	mutex_unlock(&ts->lock);
@@ -2086,18 +2034,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_scan_freq_no_fops = {
 	.proc_read = xm_htc_scan_freq_no_proc_read,
 	.proc_write = xm_htc_scan_freq_no_proc_write,
 };
-#else
-static const struct file_operations xm_htc_scan_freq_no_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_scan_freq_no_proc_read,
-	.write = xm_htc_scan_freq_no_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_get_scan_freq(int16_t *scan_freq)
 {
@@ -2144,16 +2084,12 @@ static ssize_t xm_htc_scan_freq_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_scan_freq(&scan_freq);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "scan_freq: %d\n", scan_freq);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2164,16 +2100,28 @@ static ssize_t xm_htc_scan_freq_proc_read(struct file *filp, char __user *buf,
 	return len;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_scan_freq_fops = {
 	.proc_read = xm_htc_scan_freq_proc_read,
 };
-#else
-static const struct file_operations xm_htc_scan_freq_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_scan_freq_proc_read,
-};
-#endif
+
+int32_t nvt_xm_htc_set_report_rate(int16_t report_rate)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	NVT_LOG("set report_rate: %d\n", report_rate);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_8_TYPE, report_rate);
+	if (ret < 0) {
+		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+	ts->report_rate = report_rate;
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
 
 int32_t nvt_xm_htc_get_report_rate(int16_t *report_rate)
 {
@@ -2193,28 +2141,8 @@ out:
 	return ret;
 }
 
-int32_t nvt_xm_htc_set_report_rate(int16_t report_rate)
-{
-	int32_t ret = 0;
-
-	NVT_LOG("++\n");
-
-	NVT_LOG("set report_rate: %d\n", report_rate);
-	ret = nvt_set_extend_custom_cmd(0x0A, report_rate);
-	if (ret < 0) {
-		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
-		goto out;
-	}
-	ts->report_rate = report_rate;
-
-out:
-	NVT_LOG("--\n");
-	return ret;
-}
-
-static ssize_t xm_htc_report_rate_proc_read(struct file *filp,
-					    char __user *buf, size_t count,
-					    loff_t *f_pos)
+static ssize_t xm_htc_report_rate_proc_read(struct file *filp, char __user *buf,
+					    size_t count, loff_t *f_pos)
 {
 	static int finished = 0;
 	int32_t cnt = 0;
@@ -2240,17 +2168,13 @@ static ssize_t xm_htc_report_rate_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_report_rate(&report_rate);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "report_rate: %d\n",
 		       report_rate);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2272,7 +2196,7 @@ static ssize_t xm_htc_report_rate_proc_write(struct file *filp,
 
 	NVT_LOG("++\n");
 
-	if (count == 0 || count > 5) {
+	if (count == 0 || count > 6) {
 		NVT_ERR("Invalid value! count = %zu\n", count);
 		ret = -EINVAL;
 		goto out;
@@ -2284,7 +2208,6 @@ static ssize_t xm_htc_report_rate_proc_write(struct file *filp,
 		ret = -ENOMEM;
 		goto out;
 	}
-
 	if (copy_from_user(tmp_buf, buf, count)) {
 		NVT_ERR("copy_from_user() error!\n");
 		ret = -EFAULT;
@@ -2305,10 +2228,6 @@ static ssize_t xm_htc_report_rate_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_report_rate(report_rate);
 
 	mutex_unlock(&ts->lock);
@@ -2321,62 +2240,37 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_report_rate_fops = {
 	.proc_read = xm_htc_report_rate_proc_read,
 	.proc_write = xm_htc_report_rate_proc_write,
 };
-#else
-static const struct file_operations xm_htc_report_rate_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_report_rate_proc_read,
-	.write = xm_htc_report_rate_proc_write,
-};
-#endif
 
-int32_t nvt_xm_htc_set_calibration(int16_t calibration)
+int32_t nvt_xm_htc_get_pen_scan_rate(int16_t *pen_scan_rate)
 {
 	int32_t ret = 0;
 
 	NVT_LOG("++\n");
 
-	NVT_LOG("set calibration %d\n", calibration);
-	ret = nvt_set_extend_custom_cmd(0x0C, calibration);
-	if (ret < 0) {
-		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
-		goto out;
-	}
-
-out:
-	NVT_LOG("--\n");
-	return ret;
-}
-
-int32_t nvt_xm_htc_get_calibration(int16_t *calibration)
-{
-	int32_t ret = 0;
-
-	NVT_LOG("++\n");
-
-	ret = nvt_get_extend_custom_cmd(0x0C, calibration);
+	ret = nvt_get_extend_custom_cmd(0x0B, pen_scan_rate);
 	if (ret < 0) {
 		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
 	}
-	NVT_LOG("get calibration: %d\n", *calibration);
+	NVT_LOG("get pen_scan_rate: %d\n", *pen_scan_rate);
 
 out:
 	NVT_LOG("--\n");
 	return ret;
 }
 
-static ssize_t xm_htc_calibration_proc_read(struct file *filp, char __user *buf,
-					    size_t count, loff_t *f_pos)
+static ssize_t xm_htc_pen_scan_rate_proc_read(struct file *filp,
+					      char __user *buf, size_t count,
+					      loff_t *f_pos)
 {
 	static int finished = 0;
 	int32_t cnt = 0;
 	int32_t len = 0;
-	int16_t calibration;
+	int16_t pen_scan_rate;
 	char tmp_buf[64];
 
 	NVT_LOG("++\n");
@@ -2397,17 +2291,13 @@ static ssize_t xm_htc_calibration_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
-	nvt_xm_htc_get_calibration(&calibration);
+	nvt_xm_htc_get_pen_scan_rate(&pen_scan_rate);
 
 	mutex_unlock(&ts->lock);
 
-	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "calibration: %d\n",
-		       calibration);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "pen_scan_rate: %d\n",
+		       pen_scan_rate);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2418,13 +2308,98 @@ static ssize_t xm_htc_calibration_proc_read(struct file *filp, char __user *buf,
 	return len;
 }
 
-static ssize_t xm_htc_calibration_proc_write(struct file *filp,
-					     const char __user *buf,
-					     size_t count, loff_t *f_pos)
+static const struct proc_ops xm_htc_pen_scan_rate_fops = {
+	.proc_read = xm_htc_pen_scan_rate_proc_read,
+};
+
+int32_t nvt_xm_htc_set_mc_calibration_en(int16_t mc_calibration_en)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	NVT_LOG("set mc_calibration_en %d\n", mc_calibration_en);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_9_TYPE, mc_calibration_en);
+	if (ret < 0) {
+		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+int32_t nvt_xm_htc_get_mc_calibration_en(int16_t *mc_calibration_en)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	ret = nvt_get_extend_custom_cmd(0x0C, mc_calibration_en);
+	if (ret < 0) {
+		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+	NVT_LOG("get mc_calibration_en: %d\n", *mc_calibration_en);
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static ssize_t xm_htc_mc_calibration_en_proc_read(struct file *filp,
+						  char __user *buf,
+						  size_t count, loff_t *f_pos)
+{
+	static int finished = 0;
+	int32_t cnt = 0;
+	int32_t len = 0;
+	int16_t mc_calibration_en;
+	char tmp_buf[64];
+
+	NVT_LOG("++\n");
+
+	/*
+	* We return 0 to indicate end of file, that we have
+	* no more information. Otherwise, processes will
+	* continue to read from us in an endless loop.
+	*/
+	if (finished) {
+		NVT_LOG("read END\n");
+		finished = 0;
+		return 0;
+	}
+	finished = 1;
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+
+	nvt_xm_htc_get_mc_calibration_en(&mc_calibration_en);
+
+	mutex_unlock(&ts->lock);
+
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "mc_calibration_en: %d\n",
+		       mc_calibration_en);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
+		NVT_ERR("copy_to_user() error!\n");
+		return -EFAULT;
+	}
+	buf += cnt;
+	len += cnt;
+
+	NVT_LOG("--\n");
+	return len;
+}
+
+static ssize_t xm_htc_mc_calibration_en_proc_write(struct file *filp,
+						   const char __user *buf,
+						   size_t count, loff_t *f_pos)
 {
 	int32_t ret;
 	int32_t tmp;
-	int16_t calibration;
+	int16_t mc_calibration_en;
 	char *tmp_buf = NULL;
 
 	NVT_LOG("++\n");
@@ -2453,19 +2428,15 @@ static ssize_t xm_htc_calibration_proc_write(struct file *filp,
 		ret = -EINVAL;
 		goto out;
 	}
-	calibration = (int16_t)tmp;
-	NVT_LOG("calibration = %d\n", calibration);
+	mc_calibration_en = (int16_t)tmp;
+	NVT_LOG("mc_calibration_en = %d\n", mc_calibration_en);
 
 	if (mutex_lock_interruptible(&ts->lock)) {
 		ret = -ERESTARTSYS;
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
-	nvt_xm_htc_set_calibration(calibration);
+	nvt_xm_htc_set_mc_calibration_en(mc_calibration_en);
 
 	mutex_unlock(&ts->lock);
 
@@ -2477,18 +2448,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
-static const struct proc_ops xm_htc_calibration_fops = {
-	.proc_read = xm_htc_calibration_proc_read,
-	.proc_write = xm_htc_calibration_proc_write,
+static const struct proc_ops xm_htc_mc_calibration_en_fops = {
+	.proc_read = xm_htc_mc_calibration_en_proc_read,
+	.proc_write = xm_htc_mc_calibration_en_proc_write,
 };
-#else
-static const struct file_operations xm_htc_calibration_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_calibration_proc_read,
-	.write = xm_htc_calibration_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_int_state(int16_t int_state)
 {
@@ -2497,7 +2460,7 @@ int32_t nvt_xm_htc_set_int_state(int16_t int_state)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set int_state %d\n", int_state);
-	ret = nvt_set_extend_custom_cmd(0x0D, int_state);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_10_TYPE, int_state);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -2553,16 +2516,12 @@ static ssize_t xm_htc_int_state_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_int_state(&int_state);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "int_state: %d\n", int_state);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2616,10 +2575,6 @@ static ssize_t xm_htc_int_state_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_int_state(int_state);
 
 	mutex_unlock(&ts->lock);
@@ -2632,18 +2587,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_int_state_fops = {
 	.proc_read = xm_htc_int_state_proc_read,
 	.proc_write = xm_htc_int_state_proc_write,
 };
-#else
-static const struct file_operations xm_htc_int_state_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_int_state_proc_read,
-	.write = xm_htc_int_state_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_single_step(int16_t single_step)
 {
@@ -2652,7 +2599,7 @@ int32_t nvt_xm_htc_set_single_step(int16_t single_step)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set single_step %d\n", single_step);
-	ret = nvt_set_extend_custom_cmd(0x0E, single_step);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_11_TYPE, single_step);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -2708,17 +2655,13 @@ static ssize_t xm_htc_single_step_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_single_step(&single_step);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "single_step: %d\n",
 		       single_step);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2772,10 +2715,6 @@ static ssize_t xm_htc_single_step_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_single_step(single_step);
 
 	mutex_unlock(&ts->lock);
@@ -2788,18 +2727,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_single_step_fops = {
 	.proc_read = xm_htc_single_step_proc_read,
 	.proc_write = xm_htc_single_step_proc_write,
 };
-#else
-static const struct file_operations xm_htc_single_step_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_single_step_proc_read,
-	.write = xm_htc_single_step_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_game_mode(int16_t game_mode)
 {
@@ -2808,7 +2739,7 @@ int32_t nvt_xm_htc_set_game_mode(int16_t game_mode)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set game_mode %d\n", game_mode);
-	ret = nvt_set_extend_custom_cmd(0x0F, game_mode);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_12_TYPE, game_mode);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -2864,16 +2795,12 @@ static ssize_t xm_htc_game_mode_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_game_mode(&game_mode);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "game_mode: %d\n", game_mode);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -2927,10 +2854,6 @@ static ssize_t xm_htc_game_mode_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_game_mode(game_mode);
 
 	mutex_unlock(&ts->lock);
@@ -2943,18 +2866,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_game_mode_fops = {
 	.proc_read = xm_htc_game_mode_proc_read,
 	.proc_write = xm_htc_game_mode_proc_write,
 };
-#else
-static const struct file_operations xm_htc_game_mode_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_game_mode_proc_read,
-	.write = xm_htc_game_mode_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_charger(int16_t charger)
 {
@@ -2963,7 +2878,7 @@ int32_t nvt_xm_htc_set_charger(int16_t charger)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set charger %d\n", charger);
-	ret = nvt_set_extend_custom_cmd(0x10, charger);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_13_TYPE, charger);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3019,16 +2934,12 @@ static ssize_t xm_htc_charger_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_charger(&charger);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "charger: %d\n", charger);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -3082,10 +2993,6 @@ static ssize_t xm_htc_charger_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_charger(charger);
 
 	mutex_unlock(&ts->lock);
@@ -3098,18 +3005,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_charger_fops = {
 	.proc_read = xm_htc_charger_proc_read,
 	.proc_write = xm_htc_charger_proc_write,
 };
-#else
-static const struct file_operations xm_htc_charger_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_charger_proc_read,
-	.write = xm_htc_charger_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_gesture_dbclk(int16_t gesture_dbclk)
 {
@@ -3118,7 +3017,7 @@ int32_t nvt_xm_htc_set_gesture_dbclk(int16_t gesture_dbclk)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set gesture_dbclk %d\n", gesture_dbclk);
-	ret = nvt_set_extend_custom_cmd(0x11, gesture_dbclk);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_14_TYPE, gesture_dbclk);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3175,17 +3074,13 @@ static ssize_t xm_htc_gesture_dbclk_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_gesture_dbclk(&gesture_dbclk);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "gesture_dbclk: %d\n",
 		       gesture_dbclk);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -3239,10 +3134,6 @@ static ssize_t xm_htc_gesture_dbclk_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_gesture_dbclk(gesture_dbclk);
 
 	mutex_unlock(&ts->lock);
@@ -3255,18 +3146,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_gesture_dbclk_fops = {
 	.proc_read = xm_htc_gesture_dbclk_proc_read,
 	.proc_write = xm_htc_gesture_dbclk_proc_write,
 };
-#else
-static const struct file_operations xm_htc_gesture_dbclk_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_gesture_dbclk_proc_read,
-	.write = xm_htc_gesture_dbclk_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_flg_buf(int16_t flg_buf)
 {
@@ -3275,7 +3158,7 @@ int32_t nvt_xm_htc_set_flg_buf(int16_t flg_buf)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set flg_buf %d\n", flg_buf);
-	ret = nvt_set_extend_custom_cmd(0x12, flg_buf);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_15_TYPE, flg_buf);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3331,16 +3214,12 @@ static ssize_t xm_htc_flg_buf_proc_read(struct file *filp, char __user *buf,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_flg_buf(&flg_buf);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "flg_buf: %d\n", flg_buf);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -3394,10 +3273,6 @@ static ssize_t xm_htc_flg_buf_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_flg_buf(flg_buf);
 
 	mutex_unlock(&ts->lock);
@@ -3410,18 +3285,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_flg_buf_fops = {
 	.proc_read = xm_htc_flg_buf_proc_read,
 	.proc_write = xm_htc_flg_buf_proc_write,
 };
-#else
-static const struct file_operations xm_htc_flg_buf_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_flg_buf_proc_read,
-	.write = xm_htc_flg_buf_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_ic_log_level(int16_t ic_log_level)
 {
@@ -3430,7 +3297,7 @@ int32_t nvt_xm_htc_set_ic_log_level(int16_t ic_log_level)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set ic_log_level %d\n", ic_log_level);
-	ret = nvt_set_extend_custom_cmd(0x13, ic_log_level);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_16_TYPE, ic_log_level);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3487,17 +3354,13 @@ static ssize_t xm_htc_ic_log_level_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_ic_log_level(&ic_log_level);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "ic_log_level: %d\n",
 		       ic_log_level);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -3551,10 +3414,6 @@ static ssize_t xm_htc_ic_log_level_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_ic_log_level(ic_log_level);
 
 	mutex_unlock(&ts->lock);
@@ -3567,18 +3426,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_ic_log_level_fops = {
 	.proc_read = xm_htc_ic_log_level_proc_read,
 	.proc_write = xm_htc_ic_log_level_proc_write,
 };
-#else
-static const struct file_operations xm_htc_ic_log_level_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_ic_log_level_proc_read,
-	.write = xm_htc_ic_log_level_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_filter_level(int16_t filter_level)
 {
@@ -3587,7 +3438,7 @@ int32_t nvt_xm_htc_set_filter_level(int16_t filter_level)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set filter_level %d\n", filter_level);
-	ret = nvt_set_extend_custom_cmd(0x14, filter_level);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_17_TYPE, filter_level);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3644,17 +3495,13 @@ static ssize_t xm_htc_filter_level_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_filter_level(&filter_level);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "filter_level: %d\n",
 		       filter_level);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -3708,10 +3555,6 @@ static ssize_t xm_htc_filter_level_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_filter_level(filter_level);
 
 	mutex_unlock(&ts->lock);
@@ -3724,18 +3567,10 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_filter_level_fops = {
 	.proc_read = xm_htc_filter_level_proc_read,
 	.proc_write = xm_htc_filter_level_proc_write,
 };
-#else
-static const struct file_operations xm_htc_filter_level_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_filter_level_proc_read,
-	.write = xm_htc_filter_level_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_report_coordinate(int16_t report_coordinate)
 {
@@ -3745,7 +3580,7 @@ int32_t nvt_xm_htc_set_report_coordinate(int16_t report_coordinate)
 
 	NVT_LOG("set report_coordinate %d\n", report_coordinate);
 	ts->xm_htc_report_coordinate = !!report_coordinate;
-	ret = nvt_set_extend_custom_cmd(0x15, report_coordinate);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_18_TYPE, report_coordinate);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3802,17 +3637,13 @@ static ssize_t xm_htc_report_coordinate_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_report_coordinate(&report_coordinate);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "report_coordinate: %d\n",
 		       report_coordinate);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -3866,10 +3697,6 @@ static ssize_t xm_htc_report_coordinate_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_report_coordinate(report_coordinate);
 
 	mutex_unlock(&ts->lock);
@@ -3882,25 +3709,19 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_report_coordinate_fops = {
 	.proc_read = xm_htc_report_coordinate_proc_read,
 	.proc_write = xm_htc_report_coordinate_proc_write,
 };
-#else
-static const struct file_operations xm_htc_report_coordinate_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_report_coordinate_proc_read,
-	.write = xm_htc_report_coordinate_proc_write,
-};
-#endif
 
 int32_t nvt_xm_htc_set_idle_baseline_update(void)
 {
 	int32_t ret = 0;
 
-	NVT_LOG("++, set idle baseline update\n");
-	ret = nvt_set_extend_custom_cmd(0x19, 0x01);
+	NVT_LOG("++\n");
+
+	NVT_LOG("set idle baseline update\n");
+	ret = nvt_set_extend_custom_cmd(IC_MODE_22_TYPE, 0x01);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -3958,17 +3779,13 @@ static ssize_t xm_htc_idle_baseline_update_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_idle_baseline_update(&idle_baseline_update);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "idle baseline update: %d\n",
 		       idle_baseline_update);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -4023,10 +3840,6 @@ static ssize_t xm_htc_idle_baseline_update_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_idle_baseline_update();
 
 	mutex_unlock(&ts->lock);
@@ -4039,24 +3852,18 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_idle_baseline_update_fops = {
 	.proc_read = xm_htc_idle_baseline_update_proc_read,
 	.proc_write = xm_htc_idle_baseline_update_proc_write,
 };
-#else
-static const struct file_operations xm_htc_idle_baseline_update_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_idle_baseline_update_proc_read,
-	.write = xm_htc_idle_baseline_update_proc_write,
-};
-#endif
 int32_t nvt_xm_htc_set_click_gesture_enable(int16_t click_gesture_enable)
 {
 	int32_t ret = 0;
 
-	NVT_LOG("++, set click_gesture_enable %d\n", click_gesture_enable);
-	ret = nvt_set_extend_custom_cmd(0x1B, click_gesture_enable);
+	NVT_LOG("++\n");
+
+	NVT_LOG("set click_gesture_enable %d\n", click_gesture_enable);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_24_TYPE, click_gesture_enable);
 
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
@@ -4115,17 +3922,13 @@ static ssize_t xm_htc_click_gesture_enable_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_click_gesture_enable(&click_gesture_enable);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "click_gesture_enable: %d\n",
 		       click_gesture_enable);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -4173,17 +3976,12 @@ static ssize_t xm_htc_click_gesture_enable_proc_write(struct file *filp,
 		goto out;
 	}
 	click_gesture_enable = (int16_t)tmp;
-
 	NVT_LOG("click_gesture_enable = %d\n", click_gesture_enable);
 
 	if (mutex_lock_interruptible(&ts->lock)) {
 		ret = -ERESTARTSYS;
 		goto out;
 	}
-
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	nvt_xm_htc_set_click_gesture_enable(click_gesture_enable);
 
@@ -4197,18 +3995,294 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_click_gesture_enable_fops = {
 	.proc_read = xm_htc_click_gesture_enable_proc_read,
 	.proc_write = xm_htc_click_gesture_enable_proc_write,
 };
-#else
-static const struct file_operations xm_htc_click_gesture_enable_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_click_gesture_enable_proc_read,
-	.write = xm_htc_click_gesture_enable_proc_write,
+
+int32_t nvt_xm_htc_set_base_refresh_enable(int16_t base_refresh_enable)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	NVT_LOG("set base_refresh_enable: %d\n", base_refresh_enable);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_25_TYPE, base_refresh_enable);
+	if (ret < 0) {
+		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+int32_t nvt_xm_htc_get_base_refresh_enable(int16_t *base_refresh_enable)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	ret = nvt_get_extend_custom_cmd(0x1C, base_refresh_enable);
+	if (ret < 0) {
+		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+	NVT_LOG("get base_refresh_enable: %d\n", *base_refresh_enable);
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static ssize_t xm_htc_base_refresh_enable_proc_read(struct file *filp,
+						    char __user *buf,
+						    size_t count, loff_t *f_pos)
+{
+	static int finished = 0;
+	int32_t cnt = 0;
+	int32_t len = 0;
+	int16_t base_refresh_enable;
+	char tmp_buf[64];
+
+	NVT_LOG("++\n");
+
+	/*
+	* We return 0 to indicate end of file, that we have
+	* no more information. Otherwise, processes will
+	* continue to read from us in an endless loop.
+	*/
+	if (finished) {
+		NVT_LOG("read END\n");
+		finished = 0;
+		return 0;
+	}
+	finished = 1;
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+
+	nvt_xm_htc_get_base_refresh_enable(&base_refresh_enable);
+
+	mutex_unlock(&ts->lock);
+
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "base_refresh_enable: %d\n",
+		       base_refresh_enable);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
+		NVT_ERR("copy_to_user() error!\n");
+		return -EFAULT;
+	}
+	buf += cnt;
+	len += cnt;
+
+	NVT_LOG("--\n");
+	return len;
+}
+
+static ssize_t xm_htc_base_refresh_enable_proc_write(struct file *filp,
+						     const char __user *buf,
+						     size_t count,
+						     loff_t *f_pos)
+{
+	int32_t ret;
+	int32_t tmp;
+	int16_t base_refresh_enable;
+	char *tmp_buf = NULL;
+
+	NVT_LOG("++\n");
+
+	if (count == 0 || count > 2) {
+		NVT_ERR("Invalid value! count = %zu\n", count);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	tmp_buf = kzalloc(count + 1, GFP_KERNEL);
+	if (!tmp_buf) {
+		NVT_ERR("Allocate tmp_buf fail!\n");
+		ret = -ENOMEM;
+		goto out;
+	}
+	if (copy_from_user(tmp_buf, buf, count)) {
+		NVT_ERR("copy_from_user() error!\n");
+		ret = -EFAULT;
+		goto out;
+	}
+
+	ret = sscanf(tmp_buf, "%d", &tmp);
+	if (ret != 1) {
+		NVT_ERR("Invalid value! ret = %d\n", ret);
+		ret = -EINVAL;
+		goto out;
+	}
+	base_refresh_enable = (int16_t)tmp;
+	NVT_LOG("base_refresh_enable = %d\n", base_refresh_enable);
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		ret = -ERESTARTSYS;
+		goto out;
+	}
+
+	nvt_xm_htc_set_base_refresh_enable(base_refresh_enable);
+
+	mutex_unlock(&ts->lock);
+
+	ret = count;
+out:
+	if (tmp_buf)
+		kfree(tmp_buf);
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static const struct proc_ops xm_htc_base_refresh_enable_fops = {
+	.proc_read = xm_htc_base_refresh_enable_proc_read,
+	.proc_write = xm_htc_base_refresh_enable_proc_write,
 };
-#endif
+
+int32_t nvt_xm_htc_set_thp_base_trace_flag(int16_t thp_base_trace_flag)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	NVT_LOG("set thp_base_trace_flag: %d\n", thp_base_trace_flag);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_26_TYPE, thp_base_trace_flag);
+	if (ret < 0) {
+		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+int32_t nvt_xm_htc_get_thp_base_trace_flag(int16_t *thp_base_trace_flag)
+{
+	int32_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	ret = nvt_get_extend_custom_cmd(0x1D, thp_base_trace_flag);
+	if (ret < 0) {
+		NVT_ERR("nvt_get_extend_custom_cmd fail! ret=%d\n", ret);
+		goto out;
+	}
+	NVT_LOG("get thp_base_trace_flag: %d\n", *thp_base_trace_flag);
+
+out:
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static ssize_t xm_htc_thp_base_trace_flag_proc_read(struct file *filp,
+						    char __user *buf,
+						    size_t count, loff_t *f_pos)
+{
+	static int finished = 0;
+	int32_t cnt = 0;
+	int32_t len = 0;
+	int16_t thp_base_trace_flag;
+	char tmp_buf[64];
+
+	NVT_LOG("++\n");
+
+	/*
+	* We return 0 to indicate end of file, that we have
+	* no more information. Otherwise, processes will
+	* continue to read from us in an endless loop.
+	*/
+	if (finished) {
+		NVT_LOG("read END\n");
+		finished = 0;
+		return 0;
+	}
+	finished = 1;
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+
+	nvt_xm_htc_get_thp_base_trace_flag(&thp_base_trace_flag);
+
+	mutex_unlock(&ts->lock);
+
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "thp_base_trace_flag: %d\n",
+		       thp_base_trace_flag);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
+		NVT_ERR("copy_to_user() error!\n");
+		return -EFAULT;
+	}
+	buf += cnt;
+	len += cnt;
+
+	NVT_LOG("--\n");
+	return len;
+}
+
+static ssize_t xm_htc_thp_base_trace_flag_proc_write(struct file *filp,
+						     const char __user *buf,
+						     size_t count,
+						     loff_t *f_pos)
+{
+	int32_t ret;
+	int32_t tmp;
+	int16_t thp_base_trace_flag;
+	char *tmp_buf = NULL;
+
+	NVT_LOG("++\n");
+
+	if (count == 0 || count > 2) {
+		NVT_ERR("Invalid value! count = %zu\n", count);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	tmp_buf = kzalloc(count + 1, GFP_KERNEL);
+	if (!tmp_buf) {
+		NVT_ERR("Allocate tmp_buf fail!\n");
+		ret = -ENOMEM;
+		goto out;
+	}
+	if (copy_from_user(tmp_buf, buf, count)) {
+		NVT_ERR("copy_from_user() error!\n");
+		ret = -EFAULT;
+		goto out;
+	}
+
+	ret = sscanf(tmp_buf, "%d", &tmp);
+	if (ret != 1) {
+		NVT_ERR("Invalid value! ret = %d\n", ret);
+		ret = -EINVAL;
+		goto out;
+	}
+	thp_base_trace_flag = (int16_t)tmp;
+	NVT_LOG("thp_base_trace_flag = %d\n", thp_base_trace_flag);
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		ret = -ERESTARTSYS;
+		goto out;
+	}
+
+	nvt_xm_htc_set_thp_base_trace_flag(thp_base_trace_flag);
+
+	mutex_unlock(&ts->lock);
+
+	ret = count;
+out:
+	if (tmp_buf)
+		kfree(tmp_buf);
+	NVT_LOG("--\n");
+	return ret;
+}
+
+static const struct proc_ops xm_htc_thp_base_trace_flag_fops = {
+	.proc_read = xm_htc_thp_base_trace_flag_proc_read,
+	.proc_write = xm_htc_thp_base_trace_flag_proc_write,
+};
 
 int32_t nvt_xm_htc_set_idle_high_base_en(int16_t idle_high_base_en)
 {
@@ -4217,7 +4291,7 @@ int32_t nvt_xm_htc_set_idle_high_base_en(int16_t idle_high_base_en)
 	NVT_LOG("++\n");
 
 	NVT_LOG("set idle_high_base_en: %d\n", idle_high_base_en);
-	ret = nvt_set_extend_custom_cmd(0x1F, idle_high_base_en);
+	ret = nvt_set_extend_custom_cmd(IC_MODE_28_TYPE, idle_high_base_en);
 	if (ret < 0) {
 		NVT_ERR("nvt_set_extend_custom_cmd fail! ret=%d\n", ret);
 		goto out;
@@ -4274,17 +4348,13 @@ static ssize_t xm_htc_idle_high_base_en_proc_read(struct file *filp,
 		return -ERESTARTSYS;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_get_idle_high_base_en(&idle_high_base_en);
 
 	mutex_unlock(&ts->lock);
 
 	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "idle_high_base_en: %d\n",
 		       idle_high_base_en);
-	if (copy_to_user(buf, tmp_buf, sizeof(tmp_buf))) {
+	if (copy_to_user(buf, tmp_buf, cnt)) {
 		NVT_ERR("copy_to_user() error!\n");
 		return -EFAULT;
 	}
@@ -4338,10 +4408,6 @@ static ssize_t xm_htc_idle_high_base_en_proc_write(struct file *filp,
 		goto out;
 	}
 
-#if NVT_TOUCH_ESD_PROTECT
-	nvt_esd_check_enable(false);
-#endif /* #if NVT_TOUCH_ESD_PROTECT */
-
 	nvt_xm_htc_set_idle_high_base_en(idle_high_base_en);
 
 	mutex_unlock(&ts->lock);
@@ -4354,21 +4420,106 @@ out:
 	return ret;
 }
 
-#ifdef HAVE_PROC_OPS
 static const struct proc_ops xm_htc_idle_high_base_en_fops = {
 	.proc_read = xm_htc_idle_high_base_en_proc_read,
 	.proc_write = xm_htc_idle_high_base_en_proc_write,
 };
-#else
-static const struct file_operations xm_htc_idle_high_base_en_fops = {
-	.owner = THIS_MODULE,
-	.read = xm_htc_idle_high_base_en_proc_read,
-	.write = xm_htc_idle_high_base_en_proc_write,
-};
-#endif
 
-#endif /* #if TOUCH_THP_SUPPORT */
-//thp end 6.9
+static ssize_t xm_htc_ext_cmd_proc_read(char __user *buf, const char *label,
+					uint8_t sub_cmd, int *finished)
+{
+	int32_t cnt;
+	int16_t val = 0;
+	char tmp_buf[64];
+
+	if (*finished) {
+		*finished = 0;
+		return 0;
+	}
+	*finished = 1;
+
+	if (mutex_lock_interruptible(&ts->lock))
+		return -ERESTARTSYS;
+
+	nvt_get_extend_custom_cmd(sub_cmd, &val);
+	mutex_unlock(&ts->lock);
+
+	cnt = snprintf(tmp_buf, sizeof(tmp_buf), "%s: %d\n", label, val);
+	if (copy_to_user(buf, tmp_buf, cnt)) {
+		NVT_ERR("copy_to_user() error!\n");
+		return -EFAULT;
+	}
+
+	return cnt;
+}
+
+static ssize_t xm_htc_ext_cmd_proc_write(const char __user *buf, size_t count,
+					 size_t max_len, uint8_t sub_cmd)
+{
+	int32_t ret;
+	int32_t tmp;
+	char *tmp_buf;
+
+	if (count == 0 || count > max_len) {
+		NVT_ERR("Invalid value! count = %zu\n", count);
+		return -EINVAL;
+	}
+
+	tmp_buf = kzalloc(count + 1, GFP_KERNEL);
+	if (!tmp_buf)
+		return -ENOMEM;
+
+	if (copy_from_user(tmp_buf, buf, count)) {
+		kfree(tmp_buf);
+		return -EFAULT;
+	}
+
+	ret = sscanf(tmp_buf, "%d", &tmp);
+	kfree(tmp_buf);
+	if (ret != 1)
+		return -EINVAL;
+
+	if (mutex_lock_interruptible(&ts->lock))
+		return -ERESTARTSYS;
+
+	nvt_set_extend_custom_cmd(sub_cmd, (int16_t)tmp);
+	mutex_unlock(&ts->lock);
+
+	return count;
+}
+
+#define DEFINE_XM_HTC_EXT_CMD(name, cmd_id, max_len)                           \
+	int32_t nvt_xm_htc_set_##name(int16_t val)                             \
+	{                                                                      \
+		return nvt_set_extend_custom_cmd(cmd_id, val);                 \
+	}                                                                      \
+	int32_t nvt_xm_htc_get_##name(int16_t *val)                            \
+	{                                                                      \
+		return nvt_get_extend_custom_cmd(cmd_id, val);                 \
+	}                                                                      \
+	static ssize_t xm_htc_##name##_proc_read(struct file *filp,            \
+						 char __user *buf,             \
+						 size_t count, loff_t *f_pos)  \
+	{                                                                      \
+		static int finished;                                           \
+		return xm_htc_ext_cmd_proc_read(buf, #name, cmd_id,            \
+						&finished);                    \
+	}                                                                      \
+	static ssize_t xm_htc_##name##_proc_write(struct file *filp,           \
+						  const char __user *buf,      \
+						  size_t count, loff_t *f_pos) \
+	{                                                                      \
+		return xm_htc_ext_cmd_proc_write(buf, count, max_len, cmd_id); \
+	}                                                                      \
+	static const struct proc_ops xm_htc_##name##_fops = {                  \
+		.proc_read = xm_htc_##name##_proc_read,                        \
+		.proc_write = xm_htc_##name##_proc_write,                      \
+	}
+
+DEFINE_XM_HTC_EXT_CMD(fod_enable, 0x1A, 6);
+DEFINE_XM_HTC_EXT_CMD(mc_scan_en, 0x23, 6);
+DEFINE_XM_HTC_EXT_CMD(sc_scan_en, 0x24, 6);
+DEFINE_XM_HTC_EXT_CMD(nonui_tp_on_off, 0x25, 6);
 
 /*******************************************************
 Description:
@@ -4413,10 +4564,6 @@ int32_t nvt_extra_proc_init(void)
 	} else {
 		NVT_LOG("create proc/%s Succeeded!\n", NVT_DIFF);
 	}
-
-
-	//thp start 6.9
-#if TOUCH_THP_SUPPORT
 	NVT_proc_eventbuf_debug_entry = proc_create(
 		NVT_EVENTBUF_DEBUG, 0444, NULL, &nvt_eventbuf_debug_fops);
 	if (NVT_proc_eventbuf_debug_entry == NULL) {
@@ -4444,7 +4591,23 @@ int32_t nvt_extra_proc_init(void)
 		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_IDLE_WAKE_TH);
 	}
 
+	XM_HTC_proc_stylus_enable_entry = proc_create(
+		XM_HTC_STYLUS_ENABLE, 0666, NULL, &xm_htc_stylus_enable_fops);
+	if (XM_HTC_proc_stylus_enable_entry == NULL) {
+		NVT_ERR("create proc/%s Failed!\n", XM_HTC_STYLUS_ENABLE);
+		return -ENOMEM;
+	} else {
+		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_STYLUS_ENABLE);
+	}
 
+	XM_HTC_proc_stylus_only_entry = proc_create(
+		XM_HTC_STYLUS_ONLY, 0666, NULL, &xm_htc_stylus_only_fops);
+	if (XM_HTC_proc_stylus_only_entry == NULL) {
+		NVT_ERR("create proc/%s Failed!\n", XM_HTC_STYLUS_ONLY);
+		return -ENOMEM;
+	} else {
+		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_STYLUS_ONLY);
+	}
 
 	XM_HTC_proc_raw_data_type_entry = proc_create(
 		XM_HTC_RAW_DATA_TYPE, 0666, NULL, &xm_htc_raw_data_type_fops);
@@ -4462,15 +4625,6 @@ int32_t nvt_extra_proc_init(void)
 		return -ENOMEM;
 	} else {
 		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_GESTURE_SWITCH);
-	}
-
-	XM_HTC_proc_fod_enable_entry = proc_create(
-		XM_HTC_FOD_ENABLE, 0666, NULL, &xm_htc_fod_enable_fops);
-	if (XM_HTC_proc_fod_enable_entry == NULL) {
-		NVT_ERR("create proc/%s Failed!\n", XM_HTC_FOD_ENABLE);
-		return -ENOMEM;
-	} else {
-		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_FOD_ENABLE);
 	}
 
 	XM_HTC_proc_sw_reset_entry =
@@ -4518,14 +4672,24 @@ int32_t nvt_extra_proc_init(void)
 		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_REPORT_RATE);
 	}
 
-
-	XM_HTC_proc_calibration_entry = proc_create(
-		XM_HTC_CALIBRATION, 0666, NULL, &xm_htc_calibration_fops);
-	if (XM_HTC_proc_calibration_entry == NULL) {
-		NVT_ERR("create proc/%s Failed!\n", XM_HTC_CALIBRATION);
+	XM_HTC_proc_pen_scan_rate_entry = proc_create(
+		XM_HTC_PEN_SCAN_RATE, 0666, NULL, &xm_htc_pen_scan_rate_fops);
+	if (XM_HTC_proc_pen_scan_rate_entry == NULL) {
+		NVT_ERR("create proc/%s Failed!\n", XM_HTC_PEN_SCAN_RATE);
 		return -ENOMEM;
 	} else {
-		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_CALIBRATION);
+		NVT_LOG("create proc/%s Succeeded!\n", XM_HTC_PEN_SCAN_RATE);
+	}
+
+	XM_HTC_proc_mc_calibration_en_entry =
+		proc_create(XM_HTC_MC_CALIBRATION_EN, 0666, NULL,
+			    &xm_htc_mc_calibration_en_fops);
+	if (XM_HTC_proc_mc_calibration_en_entry == NULL) {
+		NVT_ERR("create proc/%s Failed!\n", XM_HTC_MC_CALIBRATION_EN);
+		return -ENOMEM;
+	} else {
+		NVT_LOG("create proc/%s Succeeded!\n",
+			XM_HTC_MC_CALIBRATION_EN);
 	}
 
 	XM_HTC_proc_int_state_entry = proc_create(XM_HTC_INT_STATE, 0666, NULL,
@@ -4634,6 +4798,28 @@ int32_t nvt_extra_proc_init(void)
 			XM_HTC_CLICK_GESTURE_ENABLE);
 	}
 
+	XM_HTC_proc_base_refresh_enable_entry =
+		proc_create(XM_HTC_BASE_REFRESH_ENABLE, 0666, NULL,
+			    &xm_htc_base_refresh_enable_fops);
+	if (XM_HTC_proc_base_refresh_enable_entry == NULL) {
+		NVT_ERR("create proc/%s Failed!\n", XM_HTC_BASE_REFRESH_ENABLE);
+		return -ENOMEM;
+	} else {
+		NVT_LOG("create proc/%s Succeeded!\n",
+			XM_HTC_BASE_REFRESH_ENABLE);
+	}
+
+	XM_HTC_proc_thp_base_trace_flag_entry =
+		proc_create(XM_HTC_THP_BASE_TRACE_FLAG, 0666, NULL,
+			    &xm_htc_thp_base_trace_flag_fops);
+	if (XM_HTC_proc_thp_base_trace_flag_entry == NULL) {
+		NVT_ERR("create proc/%s Failed!\n", XM_HTC_THP_BASE_TRACE_FLAG);
+		return -ENOMEM;
+	} else {
+		NVT_LOG("create proc/%s Succeeded!\n",
+			XM_HTC_THP_BASE_TRACE_FLAG);
+	}
+
 	XM_HTC_proc_idle_high_base_en_entry =
 		proc_create(XM_HTC_IDLE_HIGH_BASE_EN, 0666, NULL,
 			    &xm_htc_idle_high_base_en_fops);
@@ -4645,9 +4831,26 @@ int32_t nvt_extra_proc_init(void)
 			XM_HTC_IDLE_HIGH_BASE_EN);
 	}
 
+	XM_HTC_proc_fod_enable_entry = proc_create(
+		XM_HTC_FOD_ENABLE, 0666, NULL, &xm_htc_fod_enable_fops);
+	if (!XM_HTC_proc_fod_enable_entry)
+		return -ENOMEM;
 
-#endif /* #if TOUCH_THP_SUPPORT */
-	//thp end 6.9
+	XM_HTC_proc_mc_scan_en_entry = proc_create(
+		XM_HTC_MC_SCAN_EN, 0666, NULL, &xm_htc_mc_scan_en_fops);
+	if (!XM_HTC_proc_mc_scan_en_entry)
+		return -ENOMEM;
+
+	XM_HTC_proc_sc_scan_en_entry = proc_create(
+		XM_HTC_SC_SCAN_EN, 0666, NULL, &xm_htc_sc_scan_en_fops);
+	if (!XM_HTC_proc_sc_scan_en_entry)
+		return -ENOMEM;
+
+	XM_HTC_proc_nonui_tp_on_off_entry =
+		proc_create(XM_HTC_NONUI_TP_ON_OFF, 0666, NULL,
+			    &xm_htc_nonui_tp_on_off_fops);
+	if (!XM_HTC_proc_nonui_tp_on_off_entry)
+		return -ENOMEM;
 	return 0;
 }
 
@@ -4684,10 +4887,6 @@ void nvt_extra_proc_deinit(void)
 		NVT_proc_diff_entry = NULL;
 		NVT_LOG("Removed /proc/%s\n", NVT_DIFF);
 	}
-
-
-	//thp start 6.9
-#if TOUCH_THP_SUPPORT
 	if (NVT_proc_eventbuf_debug_entry != NULL) {
 		remove_proc_entry(NVT_EVENTBUF_DEBUG, NULL);
 		NVT_proc_eventbuf_debug_entry = NULL;
@@ -4706,7 +4905,17 @@ void nvt_extra_proc_deinit(void)
 		NVT_LOG("Removed /proc/%s\n", XM_HTC_IDLE_WAKE_TH);
 	}
 
+	if (XM_HTC_proc_stylus_enable_entry != NULL) {
+		remove_proc_entry(XM_HTC_STYLUS_ENABLE, NULL);
+		XM_HTC_proc_stylus_enable_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", XM_HTC_STYLUS_ENABLE);
+	}
 
+	if (XM_HTC_proc_stylus_only_entry != NULL) {
+		remove_proc_entry(XM_HTC_STYLUS_ONLY, NULL);
+		XM_HTC_proc_stylus_only_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", XM_HTC_STYLUS_ONLY);
+	}
 
 	if (XM_HTC_proc_raw_data_type_entry != NULL) {
 		remove_proc_entry(XM_HTC_RAW_DATA_TYPE, NULL);
@@ -4718,12 +4927,6 @@ void nvt_extra_proc_deinit(void)
 		remove_proc_entry(XM_HTC_GESTURE_SWITCH, NULL);
 		XM_HTC_proc_gesture_switch_entry = NULL;
 		NVT_LOG("Removed /proc/%s\n", XM_HTC_GESTURE_SWITCH);
-	}
-
-	if (XM_HTC_proc_fod_enable_entry != NULL) {
-		remove_proc_entry(XM_HTC_FOD_ENABLE, NULL);
-		XM_HTC_proc_fod_enable_entry = NULL;
-		NVT_LOG("Removed /proc/%s\n", XM_HTC_FOD_ENABLE);
 	}
 
 	if (XM_HTC_proc_sw_reset_entry != NULL) {
@@ -4756,11 +4959,16 @@ void nvt_extra_proc_deinit(void)
 		NVT_LOG("Removed /proc/%s\n", XM_HTC_REPORT_RATE);
 	}
 
+	if (XM_HTC_proc_pen_scan_rate_entry != NULL) {
+		remove_proc_entry(XM_HTC_PEN_SCAN_RATE, NULL);
+		XM_HTC_proc_pen_scan_rate_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", XM_HTC_PEN_SCAN_RATE);
+	}
 
-	if (XM_HTC_proc_calibration_entry != NULL) {
-		remove_proc_entry(XM_HTC_CALIBRATION, NULL);
-		XM_HTC_proc_calibration_entry = NULL;
-		NVT_LOG("Removed /proc/%s\n", XM_HTC_CALIBRATION);
+	if (XM_HTC_proc_mc_calibration_en_entry != NULL) {
+		remove_proc_entry(XM_HTC_MC_CALIBRATION_EN, NULL);
+		XM_HTC_proc_mc_calibration_en_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", XM_HTC_MC_CALIBRATION_EN);
 	}
 
 	if (XM_HTC_proc_int_state_entry != NULL) {
@@ -4828,14 +5036,41 @@ void nvt_extra_proc_deinit(void)
 		NVT_LOG("Removed /proc/%s\n", XM_HTC_CLICK_GESTURE_ENABLE);
 	}
 
+	if (XM_HTC_proc_base_refresh_enable_entry != NULL) {
+		remove_proc_entry(XM_HTC_BASE_REFRESH_ENABLE, NULL);
+		XM_HTC_proc_base_refresh_enable_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", XM_HTC_BASE_REFRESH_ENABLE);
+	}
+
+	if (XM_HTC_proc_thp_base_trace_flag_entry != NULL) {
+		remove_proc_entry(XM_HTC_THP_BASE_TRACE_FLAG, NULL);
+		XM_HTC_proc_thp_base_trace_flag_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", XM_HTC_THP_BASE_TRACE_FLAG);
+	}
+
 	if (XM_HTC_proc_idle_high_base_en_entry != NULL) {
 		remove_proc_entry(XM_HTC_IDLE_HIGH_BASE_EN, NULL);
 		XM_HTC_proc_idle_high_base_en_entry = NULL;
 		NVT_LOG("Removed /proc/%s\n", XM_HTC_IDLE_HIGH_BASE_EN);
 	}
 
+	if (XM_HTC_proc_fod_enable_entry != NULL) {
+		remove_proc_entry(XM_HTC_FOD_ENABLE, NULL);
+		XM_HTC_proc_fod_enable_entry = NULL;
+	}
 
-#endif /* #if TOUCH_THP_SUPPORT */
-	//thp end 6.9
+	if (XM_HTC_proc_mc_scan_en_entry != NULL) {
+		remove_proc_entry(XM_HTC_MC_SCAN_EN, NULL);
+		XM_HTC_proc_mc_scan_en_entry = NULL;
+	}
+
+	if (XM_HTC_proc_sc_scan_en_entry != NULL) {
+		remove_proc_entry(XM_HTC_SC_SCAN_EN, NULL);
+		XM_HTC_proc_sc_scan_en_entry = NULL;
+	}
+
+	if (XM_HTC_proc_nonui_tp_on_off_entry != NULL) {
+		remove_proc_entry(XM_HTC_NONUI_TP_ON_OFF, NULL);
+		XM_HTC_proc_nonui_tp_on_off_entry = NULL;
+	}
 }
-#endif

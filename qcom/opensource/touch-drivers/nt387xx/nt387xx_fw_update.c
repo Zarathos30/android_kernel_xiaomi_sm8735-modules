@@ -1,8 +1,8 @@
 /*
- * Copyright (C) 2010 - 2022 Novatek, Inc.
+ * Copyright (C) 2024 Novatek, Inc.
  *
- * $Revision: 77624 $
- * $Date: 2021-02-05 10:03:05 +0800 (週五, 05 二月 2021) $
+ * $Revision: 150100 $
+ * $Date: 2024-10-04 14:23:24 +0800 (週五, 04 十月 2024) $
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,9 +19,7 @@
 #include <linux/firmware.h>
 #include <linux/gpio.h>
 
-#include "nt36xxx.h"
-
-#if BOOT_UPDATE_FIRMWARE
+#include "nt387xx.h"
 
 static ktime_t start, end;
 const struct firmware *fw_entry = NULL;
@@ -846,15 +844,7 @@ static int32_t nvt_download_firmware(void)
 		 * Send eng reset cmd before download FW
 		 * Keep TP_RESX low when send eng reset cmd
 		 */
-#if NVT_TOUCH_SUPPORT_HW_RST
-		gpio_set_value(ts->reset_gpio, 0);
-		mdelay(1); //wait 1ms
-#endif
 		nvt_eng_reset();
-#if NVT_TOUCH_SUPPORT_HW_RST
-		gpio_set_value(ts->reset_gpio, 1);
-		mdelay(10); //wait tRT2BRST after TP_RST
-#endif
 		nvt_bootloader_reset();
 
 		/* clear fw reset status */
@@ -911,25 +901,15 @@ return:
 int32_t nvt_update_firmware(char *firmware_name)
 {
 	int32_t ret = 0;
-
-	//thp start 6.9
-#if TOUCH_THP_SUPPORT
 	ts->xm_htc_sw_reset = true;
-#endif
-	//thp end 6.9
 
 	if (0 == strcmp(firmware_name, BOOT_UPDATE_FIRMWARE_NAME)) {
-		if (!ts->lcd_id_value) {
-			firmware_name = BOOT_UPDATE_FIRMWARE_NAME_CSOT;
-		} else {
-			firmware_name = BOOT_UPDATE_FIRMWARE_NAME_TM;
-		}
+		firmware_name = ts->lcd_id_value ?
+					BOOT_UPDATE_FIRMWARE_NAME_TM :
+					BOOT_UPDATE_FIRMWARE_NAME_CSOT;
 	} else if (0 == strcmp(firmware_name, MP_UPDATE_FIRMWARE_NAME)) {
-		if (!ts->lcd_id_value) {
-			firmware_name = MP_UPDATE_FIRMWARE_NAME_CSOT;
-		} else {
-			firmware_name = MP_UPDATE_FIRMWARE_NAME_TM;
-		}
+		firmware_name = ts->lcd_id_value ? MP_UPDATE_FIRMWARE_NAME_TM :
+						   MP_UPDATE_FIRMWARE_NAME_CSOT;
 	}
 
 	// request bin file in "/etc/firmware"
@@ -937,6 +917,11 @@ int32_t nvt_update_firmware(char *firmware_name)
 	if (ret) {
 		NVT_ERR("[DIS-TF-TOUCH] update_firmware_request failed. (%d)\n",
 			ret);
+#if IS_ENABLED(CONFIG_MIEV)
+		xiaomi_touch_mievent_report_int(TOUCH_EVENT_FWLOAD_ERR, 0,
+						"TpFirmwareLoadFail", "novatek",
+						ret);
+#endif
 		goto request_firmware_fail;
 	}
 
@@ -959,9 +944,6 @@ int32_t nvt_update_firmware(char *firmware_name)
 
 	NVT_LOG("Update firmware success! <%ld us>\n",
 		(long)ktime_us_delta(end, start));
-
-	//thp start 6.9
-#if TOUCH_THP_SUPPORT
 	if (ts->enable_touch_raw && !ts->xm_htc_polled) {
 		ret = nvt_get_xm_htc_poll_info();
 		if (ret) {
@@ -969,13 +951,14 @@ int32_t nvt_update_firmware(char *firmware_name)
 		}
 		ts->xm_htc_polled = true;
 	}
-#endif
-	//thp end 6.9
 	/* Get FW Info */
 	ret = nvt_get_fw_info();
 	if (ret) {
 		NVT_ERR("nvt_get_fw_info failed. (%d)\n", ret);
 	}
+
+	/* a fresh firmware starts with the non-UI mode off */
+	ts->nonui_status = 0;
 
 download_fail:
 	if (!IS_ERR_OR_NULL(bin_map)) {
@@ -985,17 +968,13 @@ download_fail:
 
 	update_firmware_release();
 request_firmware_fail:
-#if TOUCH_THP_SUPPORT
 	ts->xm_htc_sw_reset = false;
 	if (ret == 0 && ts->enable_touch_raw &&
 	    ts->ic_state != NVT_IC_SUSPEND_IN &&
 	    ts->ic_state != NVT_IC_SUSPEND_OUT) {
-		extern int32_t nvt_xm_htc_set_op_mode(int16_t op_mode);
-		extern int32_t nvt_xm_htc_set_report_rate(int16_t report_rate);
 		nvt_xm_htc_set_op_mode(2);
 		nvt_xm_htc_set_report_rate(ts->report_rate);
 	}
-#endif
 	return ret;
 }
 
@@ -1013,4 +992,3 @@ void Boot_Update_Firmware(struct work_struct *work)
 	nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
 	mutex_unlock(&ts->lock);
 }
-#endif /* BOOT_UPDATE_FIRMWARE */

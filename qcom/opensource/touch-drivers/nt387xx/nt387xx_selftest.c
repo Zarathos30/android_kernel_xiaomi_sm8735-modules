@@ -1,0 +1,2360 @@
+/*
+ * Copyright (C) 2024 Novatek, Inc.
+ *
+ * $Revision: 67976 $
+ * $Date: 2020-08-27 16:49:50 +0800 (週四, 27 八月 2020) $
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ */
+
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/slab.h>
+
+#include "nt387xx.h"
+#include "nt387xx_selftest.h"
+
+#define NORMAL_MODE 0x00
+#define TEST_MODE_2 0x22
+#define MP_MODE_CC 0x41
+#define FREQ_HOP_DISABLE 0x66
+
+#define nvt_mp_seq_printf(m, fmt, args...)       \
+	do {                                     \
+		seq_printf(m, fmt, ##args);      \
+		if (!nvt_mp_test_result_printed) \
+			printk(fmt, ##args);     \
+	} while (0)
+static uint8_t *RecordResult_Short = NULL;
+static uint8_t *RecordResult_Open = NULL;
+static int32_t *RawData_Short = NULL;
+static int32_t *RawData_Open = NULL;
+static uint8_t *RecordResult_Short_TXRX = NULL;
+static uint8_t *RecordResult_Short_TXTX = NULL;
+static uint8_t *RecordResult_Short_RXRX = NULL;
+static uint8_t *RecordResult_Open_Mutual = NULL;
+static uint8_t *RecordResult_Open_SelfTX = NULL;
+static uint8_t *RecordResult_Open_SelfRX = NULL;
+static uint8_t *RecordResult_FW_Rawdata = NULL;
+static uint8_t *RecordResult_FW_CC = NULL;
+static uint8_t *RecordResult_FW_DiffMax = NULL;
+static uint8_t *RecordResult_FW_DiffMin = NULL;
+static uint8_t *RecordResult_FW_Digital_DiffMax[3] = { NULL, NULL, NULL };
+static uint8_t *RecordResult_FW_Digital_DiffMin[3] = { NULL, NULL, NULL };
+static uint8_t RecordResult_Rawdata_Flatness[4] = { 0 };
+
+static int32_t TestResult_Short = 0;
+static int32_t TestResult_Short_TXRX = 0;
+static int32_t TestResult_Short_TXTX = 0;
+static int32_t TestResult_Short_RXRX = 0;
+static int32_t TestResult_Open = 0;
+static int32_t TestResult_Open_Mutual = 0;
+static int32_t TestResult_Open_SelfTX = 0;
+static int32_t TestResult_Open_SelfRX = 0;
+static int32_t TestResult_FW_Rawdata = 0;
+static int32_t TestResult_FW_CC = 0;
+static int32_t TestResult_Noise = 0;
+static int32_t TestResult_FW_DiffMax = 0;
+static int32_t TestResult_FW_DiffMin = 0;
+static int32_t TestResult_Digital_Noise = 0;
+static int32_t TestResult_FW_Digital_DiffMax[3] = { 0 };
+static int32_t TestResult_FW_Digital_DiffMin[3] = { 0 };
+static int32_t TestResult_Rawdata_Flatness = 0;
+
+static int32_t *RawData_Short_TXRX = NULL;
+static int32_t *RawData_Short_TXTX = NULL;
+static int32_t *RawData_Short_RXRX = NULL;
+static int32_t *RawData_Open_Mutual = NULL;
+static int32_t *RawData_Open_SelfTX = NULL;
+static int32_t *RawData_Open_SelfRX = NULL;
+static int32_t *RawData_Diff = NULL;
+static int32_t *RawData_Diff_Min = NULL;
+static int32_t *RawData_Diff_Max = NULL;
+static int32_t *RawData_Digital_Diff_Min[3] = { NULL, NULL, NULL };
+static int32_t *RawData_Digital_Diff_Max[3] = { NULL, NULL, NULL };
+static int32_t *RawData_FW_Rawdata[4] = { NULL, NULL, NULL, NULL };
+static int32_t *RawData_FW_CC = NULL;
+static int32_t *RawData_TX_Trim_CC = NULL;
+static int32_t *RawData_RX_Trim_CC = NULL;
+static int32_t *RawData_Golden_CC = NULL;
+static int32_t *RawData_TX_Golden_CC = NULL;
+static int32_t *RawData_RX_Golden_CC = NULL;
+static int32_t Rawdata_Flatness_Info[4][16] = { { 0 }, { 0 }, { 0 }, { 0 } };
+static bool rawdata_flatness_info_support = 0;
+static bool flatness_limits;
+static int32_t Rawdata_FlatnessValueOper1[4] = { 0 };
+static struct proc_dir_entry *NVT_proc_selftest_entry = NULL;
+static int8_t nvt_mp_test_result_printed = 0;
+static uint8_t fw_ver = 0;
+static uint16_t nvt_pid = 0;
+
+extern void nvt_change_mode(uint8_t mode);
+extern uint8_t nvt_get_fw_pipe(void);
+extern void nvt_read_mdata(uint32_t xdata_addr, uint32_t xdata_btn_addr);
+extern void nvt_get_mdata(int32_t *buf, uint8_t *m_x_num, uint8_t *m_y_num);
+extern void nvt_read_get_num_mdata(uint32_t xdata_addr, int32_t *buffer,
+				   uint32_t num);
+static int32_t nvt_mp_parse_dt(struct device_node *root,
+			       const char *node_compatible);
+
+/*******************************************************
+Description:
+	Novatek touchscreen allocate buffer for mp selftest.
+
+return:
+	Executive outcomes. 0---succeed. -12---Out of memory
+*******************************************************/
+static int nvt_mp_buffer_init(void)
+{
+	int32_t i;
+	size_t RecordResult_BufSize = X_Y_DIMENSION_MAX;
+	size_t RawData_BufSize = X_Y_DIMENSION_MAX * sizeof(int32_t);
+
+	RecordResult_Short =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_Short) {
+		NVT_ERR("kzalloc for RecordResult_Short failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Open =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_Open) {
+		NVT_ERR("kzalloc for RecordResult_Open failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Short_TXRX =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_Short_TXRX) {
+		NVT_ERR("kzalloc for RecordResult_Short_TXRX failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Short_TXTX = (uint8_t *)kzalloc(X_Y_MAX, GFP_KERNEL);
+	if (!RecordResult_Short_TXTX) {
+		NVT_ERR("kzalloc for RecordResult_Short_TXTX failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Short_RXRX = (uint8_t *)kzalloc(X_Y_MAX, GFP_KERNEL);
+	if (!RecordResult_Short_RXRX) {
+		NVT_ERR("kzalloc for RecordResult_Short_RXRX failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Open_Mutual =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_Open_Mutual) {
+		NVT_ERR("kzalloc for RecordResult_Open_Mutual failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Open_SelfTX = (uint8_t *)kzalloc(X_Y_MAX, GFP_KERNEL);
+	if (!RecordResult_Open_SelfTX) {
+		NVT_ERR("kzalloc for RecordResult_Open_SelfTX failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_Open_SelfRX = (uint8_t *)kzalloc(X_Y_MAX, GFP_KERNEL);
+	if (!RecordResult_Open_SelfRX) {
+		NVT_ERR("kzalloc for RecordResult_Open_SelfRX failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_FW_Rawdata =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_FW_Rawdata) {
+		NVT_ERR("kzalloc for RecordResult_FW_Rawdata failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_FW_CC =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_FW_CC) {
+		NVT_ERR("kzalloc for RecordResult_FW_CC failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_FW_DiffMax =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_FW_DiffMax) {
+		NVT_ERR("kzalloc for RecordResult_FW_DiffMax failed!\n");
+		return -ENOMEM;
+	}
+
+	RecordResult_FW_DiffMin =
+		(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+	if (!RecordResult_FW_DiffMin) {
+		NVT_ERR("kzalloc for RecordResult_FW_DiffMin failed!\n");
+		return -ENOMEM;
+	}
+	for (i = 0; i < 3; i++) {
+		RecordResult_FW_Digital_DiffMax[i] =
+			(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+		if (!RecordResult_FW_Digital_DiffMax[i]) {
+			NVT_ERR("kzalloc for RecordResult_FW_Digital_DiffMax[%d] failed!\n",
+				i);
+			return -ENOMEM;
+		}
+
+		RecordResult_FW_Digital_DiffMin[i] =
+			(uint8_t *)kzalloc(RecordResult_BufSize, GFP_KERNEL);
+		if (!RecordResult_FW_Digital_DiffMin[i]) {
+			NVT_ERR("kzalloc for RecordResult_FW_Digital_DiffMin[%d] failed!\n",
+				i);
+			return -ENOMEM;
+		}
+	}
+
+	RawData_Short = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Short) {
+		NVT_ERR("kzalloc for RawData_Short failed!\n");
+		return -ENOMEM;
+	}
+	RawData_Open = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Open) {
+		NVT_ERR("kzalloc for RawData_Open failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Short_TXRX = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Short_TXRX) {
+		NVT_ERR("kzalloc for RawData_Short_TXRX failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Short_TXTX =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_Short_TXTX) {
+		NVT_ERR("kzalloc for RawData_Short_TXTX failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Short_RXRX =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_Short_RXRX) {
+		NVT_ERR("kzalloc for RawData_Short_RXRX failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Open_Mutual = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Open_Mutual) {
+		NVT_ERR("kzalloc for RawData_Open_Mutual failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Open_SelfTX =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_Open_SelfTX) {
+		NVT_ERR("kzalloc for RawData_Open_SelfTX failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Open_SelfRX =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_Open_SelfRX) {
+		NVT_ERR("kzalloc for RawData_Open_SelfRX failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Diff = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Diff) {
+		NVT_ERR("kzalloc for RawData_Diff failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Diff_Min = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Diff_Min) {
+		NVT_ERR("kzalloc for RawData_Diff_Min failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Diff_Max = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Diff_Max) {
+		NVT_ERR("kzalloc for RawData_Diff_Max failed!\n");
+		return -ENOMEM;
+	}
+	for (i = 0; i < 3; i++) {
+		RawData_Digital_Diff_Min[i] =
+			(int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+		if (!RawData_Digital_Diff_Min[i]) {
+			NVT_ERR("kzalloc for RawData_Digital_Diff_Min[%d] failed!\n",
+				i);
+			return -ENOMEM;
+		}
+
+		RawData_Digital_Diff_Max[i] =
+			(int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+		if (!RawData_Digital_Diff_Max[i]) {
+			NVT_ERR("kzalloc for RawData_Digital_Diff_Max[%d] failed!\n",
+				i);
+			return -ENOMEM;
+		}
+	}
+
+	for (i = 0; i < 4; i++) {
+		RawData_FW_Rawdata[i] =
+			(int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+		if (!RawData_FW_Rawdata[i]) {
+			NVT_ERR("kzalloc for RawData_FW_Rawdata[%d] failed!\n",
+				i);
+			return -ENOMEM;
+		}
+	}
+	RawData_FW_CC = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_FW_CC) {
+		NVT_ERR("kzalloc for RawData_FW_CC failed!\n");
+		return -ENOMEM;
+	}
+	RawData_TX_Trim_CC =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_TX_Trim_CC) {
+		NVT_ERR("kzalloc for RawData_TX_Trim_CC failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_RX_Trim_CC =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_RX_Trim_CC) {
+		NVT_ERR("kzalloc for RawData_RX_Trim_CC failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_Golden_CC = (int32_t *)kzalloc(RawData_BufSize, GFP_KERNEL);
+	if (!RawData_Golden_CC) {
+		NVT_ERR("kzalloc for RawData_Golden_CC failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_TX_Golden_CC =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_TX_Golden_CC) {
+		NVT_ERR("kzalloc for RawData_TX_Golden_CC failed!\n");
+		return -ENOMEM;
+	}
+
+	RawData_RX_Golden_CC =
+		(int32_t *)kzalloc(X_Y_MAX * sizeof(int32_t), GFP_KERNEL);
+	if (!RawData_RX_Golden_CC) {
+		NVT_ERR("kzalloc for RawData_RX_Golden_CC failed!\n");
+		return -ENOMEM;
+	}
+
+	return 0;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen free buffer for mp selftest.
+
+return:
+	n.a.
+*******************************************************/
+static void nvt_mp_buffer_deinit(void)
+{
+	int32_t i;
+	if (RecordResult_Short) {
+		kfree(RecordResult_Short);
+		RecordResult_Short = NULL;
+	}
+	if (RecordResult_Open) {
+		kfree(RecordResult_Open);
+		RecordResult_Open = NULL;
+	}
+
+	if (RecordResult_Short_TXRX) {
+		kfree(RecordResult_Short_TXRX);
+		RecordResult_Short_TXRX = NULL;
+	}
+
+	if (RecordResult_Short_TXTX) {
+		kfree(RecordResult_Short_TXTX);
+		RecordResult_Short_TXTX = NULL;
+	}
+
+	if (RecordResult_Short_RXRX) {
+		kfree(RecordResult_Short_RXRX);
+		RecordResult_Short_RXRX = NULL;
+	}
+
+	if (RecordResult_Open_Mutual) {
+		kfree(RecordResult_Open_Mutual);
+		RecordResult_Open_Mutual = NULL;
+	}
+
+	if (RecordResult_Open_SelfTX) {
+		kfree(RecordResult_Open_SelfTX);
+		RecordResult_Open_SelfTX = NULL;
+	}
+
+	if (RecordResult_Open_SelfRX) {
+		kfree(RecordResult_Open_SelfRX);
+		RecordResult_Open_SelfRX = NULL;
+	}
+
+	if (RecordResult_FW_Rawdata) {
+		kfree(RecordResult_FW_Rawdata);
+		RecordResult_FW_Rawdata = NULL;
+	}
+
+	if (RecordResult_FW_CC) {
+		kfree(RecordResult_FW_CC);
+		RecordResult_FW_CC = NULL;
+	}
+
+	if (RecordResult_FW_DiffMax) {
+		kfree(RecordResult_FW_DiffMax);
+		RecordResult_FW_DiffMax = NULL;
+	}
+
+	if (RecordResult_FW_DiffMin) {
+		kfree(RecordResult_FW_DiffMin);
+		RecordResult_FW_DiffMin = NULL;
+	}
+	for (i = 0; i < 3; i++) {
+		if (RecordResult_FW_Digital_DiffMax[i]) {
+			kfree(RecordResult_FW_Digital_DiffMax[i]);
+			RecordResult_FW_Digital_DiffMax[i] = NULL;
+		}
+
+		if (RecordResult_FW_Digital_DiffMin[i]) {
+			kfree(RecordResult_FW_Digital_DiffMin[i]);
+			RecordResult_FW_Digital_DiffMin[i] = NULL;
+		}
+	}
+
+	if (RawData_Short) {
+		kfree(RawData_Short);
+		RawData_Short = NULL;
+	}
+
+	if (RawData_Open) {
+		kfree(RawData_Open);
+		RawData_Open = NULL;
+	}
+
+	if (RawData_Short_TXRX) {
+		kfree(RawData_Short_TXRX);
+		RawData_Short_TXRX = NULL;
+	}
+
+	if (RawData_Short_TXTX) {
+		kfree(RawData_Short_TXTX);
+		RawData_Short_TXTX = NULL;
+	}
+
+	if (RawData_Short_RXRX) {
+		kfree(RawData_Short_RXRX);
+		RawData_Short_RXRX = NULL;
+	}
+
+	if (RawData_Open_Mutual) {
+		kfree(RawData_Open_Mutual);
+		RawData_Open_Mutual = NULL;
+	}
+
+	if (RawData_Open_SelfTX) {
+		kfree(RawData_Open_SelfTX);
+		RawData_Open_SelfTX = NULL;
+	}
+
+	if (RawData_Open_SelfRX) {
+		kfree(RawData_Open_SelfRX);
+		RawData_Open_SelfRX = NULL;
+	}
+
+	if (RawData_Diff) {
+		kfree(RawData_Diff);
+		RawData_Diff = NULL;
+	}
+
+	if (RawData_Diff_Min) {
+		kfree(RawData_Diff_Min);
+		RawData_Diff_Min = NULL;
+	}
+
+	if (RawData_Diff_Max) {
+		kfree(RawData_Diff_Max);
+		RawData_Diff_Max = NULL;
+	}
+	for (i = 0; i < 3; i++) {
+		if (RawData_Digital_Diff_Min[i]) {
+			kfree(RawData_Digital_Diff_Min[i]);
+			RawData_Digital_Diff_Min[i] = NULL;
+		}
+
+		if (RawData_Digital_Diff_Max[i]) {
+			kfree(RawData_Digital_Diff_Max[i]);
+			RawData_Digital_Diff_Max[i] = NULL;
+		}
+	}
+
+	for (i = 0; i < 4; i++) {
+		if (RawData_FW_Rawdata[i]) {
+			kfree(RawData_FW_Rawdata[i]);
+			RawData_FW_Rawdata[i] = NULL;
+		}
+	}
+
+	if (RawData_FW_CC) {
+		kfree(RawData_FW_CC);
+		RawData_FW_CC = NULL;
+	}
+
+	if (RawData_TX_Trim_CC) {
+		kfree(RawData_TX_Trim_CC);
+		RawData_TX_Trim_CC = NULL;
+	}
+
+	if (RawData_RX_Trim_CC) {
+		kfree(RawData_RX_Trim_CC);
+		RawData_RX_Trim_CC = NULL;
+	}
+
+	if (RawData_Golden_CC) {
+		kfree(RawData_Golden_CC);
+		RawData_Golden_CC = NULL;
+	}
+
+	if (RawData_TX_Golden_CC) {
+		kfree(RawData_TX_Golden_CC);
+		RawData_TX_Golden_CC = NULL;
+	}
+
+	if (RawData_RX_Golden_CC) {
+		kfree(RawData_RX_Golden_CC);
+		RawData_RX_Golden_CC = NULL;
+	}
+}
+
+static void nvt_print_data_log_in_one_line(int32_t *data, int32_t data_num)
+{
+	char *tmp_log = NULL;
+	int32_t i = 0;
+
+	tmp_log = (char *)kzalloc(data_num * 7 + 1, GFP_KERNEL);
+	if (!tmp_log) {
+		NVT_ERR("kzalloc for tmp_log failed!\n ");
+		return;
+	}
+
+	for (i = 0; i < data_num; i++) {
+		sprintf(tmp_log + i * 7, "%6d,", data[i]);
+	}
+	tmp_log[data_num * 7] = '\0';
+	printk("%s", tmp_log);
+	if (tmp_log) {
+		kfree(tmp_log);
+		tmp_log = NULL;
+	}
+
+	return;
+}
+
+static void nvt_print_result_log_in_one_line(uint8_t *result,
+					     int32_t result_num)
+{
+	char *tmp_log = NULL;
+	int32_t i = 0;
+
+	tmp_log = (char *)kzalloc(result_num * 6 + 1, GFP_KERNEL);
+	if (!tmp_log) {
+		NVT_ERR("kzalloc for tmp_log failed!\n ");
+		return;
+	}
+
+	for (i = 0; i < result_num; i++) {
+		sprintf(tmp_log + i * 6, "0x%02X, ", result[i]);
+	}
+	tmp_log[result_num * 6] = '\0';
+	printk("%s", tmp_log);
+	if (tmp_log) {
+		kfree(tmp_log);
+		tmp_log = NULL;
+	}
+
+	return;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen self-test criteria print function.
+
+return:
+	n.a.
+*******************************************************/
+static void nvt_print_data_array(int32_t *array, int32_t x_ch, int32_t y_ch)
+{
+	int32_t j = 0;
+
+	for (j = 0; j < y_ch; j++) {
+		nvt_print_data_log_in_one_line(array + j * x_ch, x_ch);
+		printk("\n");
+	}
+}
+
+static int32_t nvt_polling_hand_shake_status(void)
+{
+	uint8_t buf[8] = { 0 };
+	int32_t i = 0;
+	const int32_t retry = 250;
+
+	usleep_range(20000, 20000);
+
+	for (i = 0; i < retry; i++) {
+		//---set xdata index to EVENT BUF ADDR---
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR |
+			     EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE);
+
+		//---read fw status---
+		buf[0] = EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE;
+		buf[1] = 0x00;
+		CTP_SPI_READ(ts->client, buf, 2);
+
+		if ((buf[1] == 0xA0) || (buf[1] == 0xA1))
+			break;
+
+		usleep_range(20000, 20000);
+	}
+
+	if (i >= retry) {
+		NVT_ERR("polling hand shake status failed, buf[1]=0x%02X\n",
+			buf[1]);
+
+		// Read back 5 bytes from offset EVENT_MAP_HOST_CMD for debug check
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0x00;
+		buf[2] = 0x00;
+		buf[3] = 0x00;
+		buf[4] = 0x00;
+		buf[5] = 0x00;
+		CTP_SPI_READ(ts->client, buf, 6);
+		NVT_ERR("Read back 5 bytes from offset EVENT_MAP_HOST_CMD: 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X\n",
+			buf[1], buf[2], buf[3], buf[4], buf[5]);
+
+		return -1;
+	} else {
+		return 0;
+	}
+}
+
+static int8_t nvt_switch_FreqHopEnDis(uint8_t FreqHopEnDis)
+{
+	uint8_t buf[8] = { 0 };
+	uint8_t retry = 0;
+	int8_t ret = 0;
+
+	NVT_LOG("++\n");
+
+	for (retry = 0; retry < 20; retry++) {
+		//---set xdata index to EVENT BUF ADDR---
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+
+		//---switch FreqHopEnDis---
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = FreqHopEnDis;
+		CTP_SPI_WRITE(ts->client, buf, 2);
+
+		msleep(35);
+
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0xFF;
+		CTP_SPI_READ(ts->client, buf, 2);
+
+		if (buf[1] == 0x00)
+			break;
+	}
+
+	if (unlikely(retry == 20)) {
+		NVT_ERR("switch FreqHopEnDis 0x%02X failed, buf[1]=0x%02X\n",
+			FreqHopEnDis, buf[1]);
+		ret = -1;
+	}
+
+	NVT_LOG("--\n");
+
+	return ret;
+}
+
+static int32_t nvt_read_fw_rawdata(int32_t *xdata)
+{
+	uint8_t x_num = 0;
+	uint8_t y_num = 0;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	int32_t iArrayIndex = 0;
+
+	NVT_LOG("++\n");
+
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->RAW_PIPE0_ADDR, 0);
+	else
+		nvt_read_mdata(ts->mmap->RAW_PIPE1_ADDR, 0);
+
+	nvt_get_mdata(xdata, &x_num, &y_num);
+
+	for (y = 0; y < y_num; y++) {
+		for (x = 0; x < x_num; x++) {
+			iArrayIndex = y * x_num + x;
+			xdata[iArrayIndex] = (int16_t)xdata[iArrayIndex];
+		}
+	}
+
+	printk("%s:\n", __func__);
+	nvt_print_data_array(xdata, ts->x_num, ts->y_num);
+
+	NVT_LOG("--\n");
+
+	return 0;
+}
+
+static int32_t nvt_read_CC(int32_t *xdata)
+{
+	uint8_t x_num = 0;
+	uint8_t y_num = 0;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	int32_t iArrayIndex = 0;
+
+	NVT_LOG("++\n");
+
+	// Get Trim CC
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->DIFF_PIPE1_ADDR, 0);
+	else
+		nvt_read_mdata(ts->mmap->DIFF_PIPE0_ADDR, 0);
+	nvt_get_mdata(xdata, &x_num, &y_num);
+	for (y = 0; y < y_num; y++) {
+		for (x = 0; x < x_num; x++) {
+			iArrayIndex = y * x_num + x;
+			xdata[iArrayIndex] = (int16_t)xdata[iArrayIndex];
+		}
+	}
+	printk("%s:\n", __func__);
+	nvt_print_data_array(xdata, ts->x_num, ts->y_num);
+	printk("%s:RawData_TX_Trim_CC\n", __func__);
+	nvt_read_get_num_mdata(ts->mmap->TX_SELF_DIFF_ADDR, RawData_TX_Trim_CC,
+			       ts->x_num * 1);
+	nvt_print_data_array(RawData_TX_Trim_CC, ts->x_num, 1);
+
+	printk("%s:RawData_RX_Trim_CC\n", __func__);
+	nvt_read_get_num_mdata(ts->mmap->RX_SELF_DIFF_ADDR, RawData_RX_Trim_CC,
+			       1 * ts->y_num);
+	nvt_print_data_array(RawData_RX_Trim_CC, 1, ts->y_num);
+
+	// Get Golden CC
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->DIFF_PIPE0_ADDR, 0);
+	else
+		nvt_read_mdata(ts->mmap->DIFF_PIPE1_ADDR, 0);
+	nvt_get_mdata(RawData_Golden_CC, &x_num, &y_num);
+	for (y = 0; y < y_num; y++) {
+		for (x = 0; x < x_num; x++) {
+			iArrayIndex = y * x_num + x;
+			RawData_Golden_CC[iArrayIndex] =
+				(int16_t)RawData_Golden_CC[iArrayIndex];
+		}
+	}
+	printk("%s:RawData_Golden_CC\n", __func__);
+	nvt_print_data_array(RawData_Golden_CC, ts->x_num, ts->y_num);
+
+	printk("%s:RawData_TX_Golden_CC\n", __func__);
+	nvt_read_get_num_mdata(ts->mmap->TX_SELF_RAWIIR_ADDR,
+			       RawData_TX_Golden_CC, ts->x_num * 1);
+	nvt_print_data_array(RawData_TX_Golden_CC, ts->x_num, 1);
+
+	printk("%s:RawData_RX_Golden_CC\n", __func__);
+	nvt_read_get_num_mdata(ts->mmap->RX_SELF_RAWIIR_ADDR,
+			       RawData_RX_Golden_CC, 1 * ts->y_num);
+	nvt_print_data_array(RawData_RX_Golden_CC, 1, ts->y_num);
+
+	NVT_LOG("--\n");
+	return 0;
+}
+
+static void nvt_enable_noise_collect(int32_t frame_num)
+{
+	uint8_t buf[8] = { 0 };
+
+	//---set xdata index to EVENT BUF ADDR---
+	nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+
+	//---enable noise collect---
+	buf[0] = EVENT_MAP_HOST_CMD;
+	buf[1] = 0x47;
+	buf[2] = 0xAA;
+	buf[3] = frame_num;
+	buf[4] = 0x00;
+	CTP_SPI_WRITE(ts->client, buf, 5);
+}
+
+static int32_t nvt_read_fw_noise(int32_t *xdata)
+{
+	uint8_t x_num = 0;
+	uint8_t y_num = 0;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	int32_t iArrayIndex = 0;
+	int32_t frame_num = 0;
+
+	NVT_LOG("++\n");
+
+	//---Enter Test Mode---
+	if (nvt_clear_fw_status()) {
+		return -EAGAIN;
+	}
+
+	frame_num = PS_Config_Diff_Test_Frame / 10;
+	if (frame_num <= 0)
+		frame_num = 1;
+	printk("%s: frame_num=%d\n", __func__, frame_num);
+	nvt_enable_noise_collect(frame_num);
+	// need wait PS_Config_Diff_Test_Frame * 8.3ms
+	msleep(frame_num * 83);
+
+	if (nvt_polling_hand_shake_status()) {
+		return -EAGAIN;
+	}
+
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->DIFF_PIPE0_ADDR, 0);
+	else
+		nvt_read_mdata(ts->mmap->DIFF_PIPE1_ADDR, 0);
+
+	nvt_get_mdata(xdata, &x_num, &y_num);
+
+	for (y = 0; y < y_num; y++) {
+		for (x = 0; x < x_num; x++) {
+			iArrayIndex = y * x_num + x;
+			RawData_Diff_Max[iArrayIndex] =
+				(int8_t)((xdata[iArrayIndex] >> 8) & 0xFF);
+			RawData_Diff_Min[iArrayIndex] =
+				(int8_t)(xdata[iArrayIndex] & 0xFF);
+		}
+	}
+
+	//---Leave Test Mode---
+	nvt_change_mode(NORMAL_MODE);
+
+	printk("%s:RawData_Diff_Max:\n", __func__);
+	nvt_print_data_array(RawData_Diff_Max, ts->x_num, ts->y_num);
+
+	printk("%s:RawData_Diff_Min:\n", __func__);
+	nvt_print_data_array(RawData_Diff_Min, ts->x_num, ts->y_num);
+
+	NVT_LOG("--\n");
+
+	return 0;
+}
+static int32_t nvt_enter_digital_test(uint8_t enter_digital_test)
+{
+	int32_t ret;
+	uint8_t buf[8] = { 0 };
+	int32_t i = 0;
+	const int32_t retry = 70;
+
+	NVT_LOG("++, enter_digital_test=%d\n", enter_digital_test);
+
+	/*---set xdata index to EVENT BUF ADDR---*/
+	nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+
+	/*---set mode---*/
+	if (enter_digital_test) {
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0x32;
+		buf[2] = 0x01;
+		buf[3] = 0x08;
+		buf[4] = enter_digital_test;
+		CTP_SPI_WRITE(ts->client, buf, 5);
+	} else { // leave digital test
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0x32;
+		buf[2] = 0x00;
+		buf[3] = 0x07;
+		CTP_SPI_WRITE(ts->client, buf, 4);
+	}
+
+	/*---polling fw handshake---*/
+	for (i = 0; i < retry; i++) {
+		/*---set xdata index to EVENT BUF ADDR---*/
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR |
+			     EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE);
+		/*---read fw status---*/
+		buf[0] = EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE;
+		buf[1] = 0x00;
+		CTP_SPI_READ(ts->client, buf, 2);
+		if (buf[1] == 0xAA) {
+			break;
+		}
+		msleep(20);
+	}
+
+	if (i >= retry) {
+		NVT_ERR("polling hand shake status failed, buf[1]=0x%02X\n",
+			buf[1]);
+		/* Read back 5 bytes from offset EVENT_MAP_HOST_CMD for debug check*/
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0x00;
+		buf[2] = 0x00;
+		buf[3] = 0x00;
+		buf[4] = 0x00;
+		buf[5] = 0x00;
+		CTP_SPI_READ(ts->client, buf, 6);
+		NVT_ERR("Read back 5 bytes from offset EVENT_MAP_HOST_CMD: 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X\n",
+			buf[1], buf[2], buf[3], buf[4], buf[5]);
+		ret = -1;
+		goto out;
+	} else {
+		buf[0] = EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE;
+		buf[1] = 0xCC;
+		CTP_SPI_WRITE(ts->client, buf, 2);
+		ret = 0;
+	}
+
+	msleep(20);
+out:
+
+	NVT_LOG("--\n");
+
+	return ret;
+}
+
+#define RAWDATA_FLATNESS_INFO_ITEM_NUM 16
+static int32_t nvt_get_rawdata_flatness_info(int32_t *rawdata_flatness_info)
+{
+	uint8_t buf[64] = { 0 };
+	int32_t i;
+	int16_t *pinfo;
+
+	NVT_LOG("++\n");
+
+	pinfo = (int16_t *)(buf + 1);
+	nvt_set_page(ts->mmap->RAWDATA_FLATNESS_INFO_ADDR);
+	buf[0] = ts->mmap->RAWDATA_FLATNESS_INFO_ADDR & 0xFF;
+	CTP_SPI_READ(ts->client, buf, RAWDATA_FLATNESS_INFO_ITEM_NUM * 2 + 1);
+	if ((buf[1] + buf[2]) == 0xFF) {
+		rawdata_flatness_info_support = true;
+		printk("rawdata flatness info: ");
+		for (i = 0; i < RAWDATA_FLATNESS_INFO_ITEM_NUM; i++) {
+			if (i == 0) {
+				// only keep 1st byte version info
+				rawdata_flatness_info[0] = (pinfo[0] & 0xFF);
+			} else {
+				rawdata_flatness_info[i] = pinfo[i];
+			}
+			printk("%d, ", rawdata_flatness_info[i]);
+		}
+		printk("\n");
+	} else {
+		rawdata_flatness_info_support = false;
+		NVT_ERR("rawdata flatness info not support. Version=0x%02X, VerBar=0x%02X\n",
+			buf[1], buf[2]);
+	}
+
+	NVT_LOG("--\n");
+	return 0;
+}
+
+static int32_t nvt_read_fw_digital_noise(int32_t *xdata)
+{
+	uint8_t x_num = 0;
+	uint8_t y_num = 0;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	int32_t iArrayIndex = 0;
+	int32_t frame_num = 0;
+	int32_t i;
+
+	NVT_LOG("++\n");
+
+	for (i = 0; i < 3; i++) {
+		// start from F2 to F4
+		if (nvt_enter_digital_test(i + 2)) {
+			return -EAGAIN;
+		}
+		//---Enter Test Mode---
+		if (nvt_clear_fw_status()) {
+			return -EAGAIN;
+		}
+
+		frame_num = PS_Config_Digital_Diff_Test_Frame / 10;
+		if (frame_num <= 0)
+			frame_num = 1;
+		printk("%s: frame_num=%d\n", __func__, frame_num);
+		nvt_enable_noise_collect(frame_num);
+		// need wait PS_Config_Digital_Diff_Test_Frame * 8.3ms
+		msleep(frame_num * 83);
+
+		if (nvt_polling_hand_shake_status()) {
+			return -EAGAIN;
+		}
+
+		if (nvt_get_fw_pipe() == 0)
+			nvt_read_mdata(ts->mmap->DIFF_PIPE0_ADDR, 0);
+		else
+			nvt_read_mdata(ts->mmap->DIFF_PIPE1_ADDR, 0);
+
+		nvt_get_mdata(xdata, &x_num, &y_num);
+
+		for (y = 0; y < y_num; y++) {
+			for (x = 0; x < x_num; x++) {
+				iArrayIndex = y * x_num + x;
+				RawData_Digital_Diff_Max[i][iArrayIndex] =
+					(int8_t)((xdata[iArrayIndex] >> 8) &
+						 0xFF);
+				RawData_Digital_Diff_Min[i][iArrayIndex] =
+					(int8_t)(xdata[iArrayIndex] & 0xFF);
+			}
+		}
+
+		// Collect Fn Rawdata and Flatness Info
+		printk("%s:RawData_FW_Rawdata[%d](F%d):\n", __func__, i + 1,
+		       i + 2);
+		nvt_read_fw_rawdata(RawData_FW_Rawdata[i + 1]);
+		nvt_get_rawdata_flatness_info(Rawdata_Flatness_Info[i + 1]);
+		Rawdata_FlatnessValueOper1[i + 1] =
+			Rawdata_Flatness_Info[i + 1][5];
+
+		//---Leave Test Mode---
+		nvt_change_mode(NORMAL_MODE);
+		if (nvt_enter_digital_test(0)) {
+			return -EAGAIN;
+		}
+		printk("%s:RawData_Digital_Diff_Max[%d](F%d):\n", __func__, i,
+		       i + 2);
+		nvt_print_data_array(RawData_Digital_Diff_Max[i], ts->x_num,
+				     ts->y_num);
+
+		printk("%s:RawData_Digital_Diff_Min[%d](F%d):\n", __func__, i,
+		       i + 2);
+		nvt_print_data_array(RawData_Digital_Diff_Min[i], ts->x_num,
+				     ts->y_num);
+	}
+
+	NVT_LOG("--\n");
+
+	return 0;
+}
+static void nvt_enable_open_test(void)
+{
+	uint8_t buf[8] = { 0 };
+
+	//---set xdata index to EVENT BUF ADDR---
+	nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+
+	//---enable open test---
+	buf[0] = EVENT_MAP_HOST_CMD;
+	buf[1] = 0x45;
+	buf[2] = 0xAA;
+	buf[3] = 0x02;
+	buf[4] = 0x00;
+	CTP_SPI_WRITE(ts->client, buf, 5);
+}
+
+static void nvt_enable_short_test(void)
+{
+	uint8_t buf[8] = { 0 };
+
+	//---set xdata index to EVENT BUF ADDR---
+	nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+
+	//---enable short test---
+	buf[0] = EVENT_MAP_HOST_CMD;
+	buf[1] = 0x43;
+	buf[2] = 0xAA;
+	buf[3] = 0x02;
+	buf[4] = 0x00;
+	CTP_SPI_WRITE(ts->client, buf, 5);
+}
+
+static int32_t nvt_read_fw_open(int32_t *xdata)
+{
+	uint8_t x_num = 0;
+	uint8_t y_num = 0;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	int32_t iArrayIndex = 0;
+
+	NVT_LOG("++\n");
+
+	//---Enter Test Mode---
+	if (nvt_clear_fw_status()) {
+		return -EAGAIN;
+	}
+
+	nvt_enable_open_test();
+
+	if (nvt_polling_hand_shake_status()) {
+		return -EAGAIN;
+	}
+
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->RAW_PIPE0_ADDR, 0);
+	else
+		nvt_read_mdata(ts->mmap->RAW_PIPE1_ADDR, 0);
+
+	nvt_get_mdata(xdata, &x_num, &y_num);
+
+	for (y = 0; y < y_num; y++) {
+		for (x = 0; x < x_num; x++) {
+			iArrayIndex = y * x_num + x;
+			xdata[iArrayIndex] = (int16_t)xdata[iArrayIndex];
+		}
+	}
+
+	nvt_read_get_num_mdata(ts->mmap->TX_SELF_RAWIIR_ADDR,
+			       RawData_Open_SelfTX, ts->x_num * 1);
+	nvt_read_get_num_mdata(ts->mmap->RX_SELF_RAWIIR_ADDR,
+			       RawData_Open_SelfRX, 1 * ts->y_num);
+
+	//---Leave Test Mode---
+	nvt_change_mode(NORMAL_MODE);
+
+	printk("%s:RawData_Open_Mutual\n", __func__);
+	nvt_print_data_array(xdata, ts->x_num, ts->y_num);
+
+	printk("%s:RawData_Open_SelfTX\n", __func__);
+	nvt_print_data_array(RawData_Open_SelfTX, ts->x_num, 1);
+
+	printk("%s:RawData_Open_SelfRX\n", __func__);
+	nvt_print_data_array(RawData_Open_SelfRX, 1, ts->y_num);
+
+	NVT_LOG("--\n");
+
+	return 0;
+}
+
+static int32_t nvt_read_fw_short(int32_t *xdata)
+{
+	uint8_t x_num = 0;
+	uint8_t y_num = 0;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	int32_t iArrayIndex = 0;
+
+	NVT_LOG("++\n");
+
+	//---Enter Test Mode---
+	if (nvt_clear_fw_status()) {
+		return -EAGAIN;
+	}
+
+	nvt_enable_short_test();
+
+	if (nvt_polling_hand_shake_status()) {
+		return -EAGAIN;
+	}
+
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->RAW_PIPE0_ADDR, 0);
+	else
+		nvt_read_mdata(ts->mmap->RAW_PIPE1_ADDR, 0);
+
+	nvt_get_mdata(xdata, &x_num, &y_num);
+
+	for (y = 0; y < y_num; y++) {
+		for (x = 0; x < x_num; x++) {
+			iArrayIndex = y * x_num + x;
+			xdata[iArrayIndex] = (int16_t)xdata[iArrayIndex];
+		}
+	}
+
+	nvt_read_get_num_mdata(ts->mmap->TX_SELF_RAWIIR_ADDR,
+			       RawData_Short_TXTX, ts->x_num * 1);
+	nvt_read_get_num_mdata(ts->mmap->RX_SELF_RAWIIR_ADDR,
+			       RawData_Short_RXRX, 1 * ts->y_num);
+
+	//---Leave Test Mode---
+	nvt_change_mode(NORMAL_MODE);
+
+	printk("%s:RawData_Short_TXRX\n", __func__);
+	nvt_print_data_array(xdata, ts->x_num, ts->y_num);
+
+	printk("%s:RawData_Short_TXTX\n", __func__);
+	nvt_print_data_array(RawData_Short_TXTX, ts->x_num, 1);
+
+	printk("%s:RawData_Short_RXRX\n", __func__);
+	nvt_print_data_array(RawData_Short_RXRX, 1, ts->y_num);
+
+	NVT_LOG("--\n");
+
+	return 0;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen raw data test for each single point function.
+
+return:
+	Executive outcomes. 0---passed. negative---failed.
+*******************************************************/
+static int32_t RawDataTest_SinglePoint_Sub(int32_t rawdata[],
+					   uint8_t RecordResult[], uint8_t x_ch,
+					   uint8_t y_ch,
+					   int32_t Rawdata_Limit_Postive[],
+					   int32_t Rawdata_Limit_Negative[])
+{
+	int32_t i = 0;
+	int32_t j = 0;
+	int32_t iArrayIndex = 0;
+	bool isPass = true;
+
+	for (j = 0; j < y_ch; j++) {
+		for (i = 0; i < x_ch; i++) {
+			iArrayIndex = j * x_ch + i;
+
+			RecordResult[iArrayIndex] =
+				0x00; // default value for PASS
+
+			if (rawdata[iArrayIndex] >
+			    Rawdata_Limit_Postive[iArrayIndex])
+				RecordResult[iArrayIndex] |= 0x01;
+
+			if (rawdata[iArrayIndex] <
+			    Rawdata_Limit_Negative[iArrayIndex])
+				RecordResult[iArrayIndex] |= 0x02;
+		}
+	}
+
+	//---Check RecordResult---
+	for (j = 0; j < y_ch; j++) {
+		for (i = 0; i < x_ch; i++) {
+			if (RecordResult[j * x_ch + i] != 0) {
+				isPass = false;
+				break;
+			}
+		}
+	}
+
+	if (isPass == false) {
+		return -1; // FAIL
+	} else {
+		return 0; // PASS
+	}
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen print self-test result function.
+
+return:
+	n.a.
+*******************************************************/
+static void print_selftest_result(struct seq_file *m, int32_t TestResult,
+				  uint8_t RecordResult[], int32_t rawdata[],
+				  uint8_t x_len, uint8_t y_len)
+{
+	int32_t i = 0;
+	int32_t j = 0;
+	int32_t iArrayIndex = 0;
+
+	switch (TestResult) {
+	case 0xDCDCDCDC:
+		nvt_mp_seq_printf(m, " DATA COLLECT.\n");
+		goto print_test_data;
+		break;
+	case 0:
+		nvt_mp_seq_printf(m, " PASS.\n");
+		goto print_test_data;
+		break;
+
+	case 1:
+		nvt_mp_seq_printf(m, " ERROR! Read Data FAIL!\n");
+		break;
+
+	case -1:
+		nvt_mp_seq_printf(m, " FAIL!\n");
+		nvt_mp_seq_printf(m, "RecordResult:\n");
+		for (i = 0; i < y_len; i++) {
+			for (j = 0; j < x_len; j++) {
+				iArrayIndex = i * x_len + j;
+				seq_printf(m, "0x%02X, ",
+					   RecordResult[iArrayIndex]);
+			}
+			if (!nvt_mp_test_result_printed)
+				nvt_print_result_log_in_one_line(
+					RecordResult + i * x_len, x_len);
+			nvt_mp_seq_printf(m, "\n");
+		}
+print_test_data:
+		nvt_mp_seq_printf(m, "ReadData:\n");
+		for (i = 0; i < y_len; i++) {
+			for (j = 0; j < x_len; j++) {
+				iArrayIndex = i * x_len + j;
+				seq_printf(m, "%6d,", rawdata[iArrayIndex]);
+			}
+			if (!nvt_mp_test_result_printed)
+				nvt_print_data_log_in_one_line(
+					rawdata + i * x_len, x_len);
+			nvt_mp_seq_printf(m, "\n");
+		}
+		break;
+	}
+	nvt_mp_seq_printf(m, "\n");
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen self-test sequence print show
+	function.
+
+return:
+	Executive outcomes. 0---succeed.
+*******************************************************/
+static int32_t c_show_selftest(struct seq_file *m, void *v)
+{
+	int32_t i;
+
+	NVT_LOG("++\n");
+
+	if ((TestResult_Short == 0) && (TestResult_Open == 0) &&
+	    (TestResult_FW_Rawdata == 0) && (TestResult_FW_CC == 0) &&
+	    (TestResult_Noise == 0) && (TestResult_Digital_Noise == 0) &&
+	    (TestResult_Rawdata_Flatness == 0)) {
+		nvt_mp_seq_printf(m, "Selftest PASS.\n\n");
+	} else {
+		nvt_mp_seq_printf(m, "Selftest FAIL!\n\n");
+	}
+
+	nvt_mp_seq_printf(m, "FW Version: %d, NVT PID: 0x%04X\n\n", fw_ver,
+			  nvt_pid);
+
+	nvt_mp_seq_printf(m, "Short Test");
+	if (TestResult_Short == 0)
+		nvt_mp_seq_printf(m, " PASS.\n");
+	else if (TestResult_Short == 1)
+		nvt_mp_seq_printf(m, " ERROR! Read Data FAIL!\n");
+	else
+		nvt_mp_seq_printf(m, " FAIL!\n");
+	nvt_mp_seq_printf(m, "Short TXRX");
+	print_selftest_result(m, TestResult_Short_TXRX, RecordResult_Short_TXRX,
+			      RawData_Short_TXRX, ts->x_num, ts->y_num);
+	nvt_mp_seq_printf(m, "Short TXTX");
+	print_selftest_result(m, TestResult_Short_TXTX, RecordResult_Short_TXTX,
+			      RawData_Short_TXTX, ts->x_num, 1);
+	nvt_mp_seq_printf(m, "Short RXRX");
+	print_selftest_result(m, TestResult_Short_RXRX, RecordResult_Short_RXRX,
+			      RawData_Short_RXRX, 1, ts->y_num);
+
+	nvt_mp_seq_printf(m, "Open Test");
+	if (TestResult_Open == 0)
+		nvt_mp_seq_printf(m, " PASS.\n");
+	else if (TestResult_Open == 1)
+		nvt_mp_seq_printf(m, " ERROR! Read Data FAIL!\n");
+	else
+		nvt_mp_seq_printf(m, " FAIL!\n");
+	nvt_mp_seq_printf(m, "Open Mutual");
+	print_selftest_result(m, TestResult_Open_Mutual,
+			      RecordResult_Open_Mutual, RawData_Open_Mutual,
+			      ts->x_num, ts->y_num);
+	nvt_mp_seq_printf(m, "Open SelfTX");
+	print_selftest_result(m, TestResult_Open_SelfTX,
+			      RecordResult_Open_SelfTX, RawData_Open_SelfTX,
+			      ts->x_num, 1);
+	nvt_mp_seq_printf(m, "Open SelfRX");
+	print_selftest_result(m, TestResult_Open_SelfRX,
+			      RecordResult_Open_SelfRX, RawData_Open_SelfRX, 1,
+			      ts->y_num);
+
+	for (i = 0; i < 4; i++) {
+		if (i == 0) {
+			nvt_mp_seq_printf(m, "F%d FW Rawdata Test", i + 1);
+			print_selftest_result(m, TestResult_FW_Rawdata,
+					      RecordResult_FW_Rawdata,
+					      RawData_FW_Rawdata[0], ts->x_num,
+					      ts->y_num);
+		} else {
+			nvt_mp_seq_printf(m, "F%d FW Rawdata", i + 1);
+			print_selftest_result(m, 0xDCDCDCDC, NULL,
+					      RawData_FW_Rawdata[i], ts->x_num,
+					      ts->y_num);
+		}
+		nvt_mp_seq_printf(m, "F%d Rawdata Flatness Info", i + 1);
+		if (rawdata_flatness_info_support)
+			print_selftest_result(m, 0xDCDCDCDC, NULL,
+					      Rawdata_Flatness_Info[i],
+					      RAWDATA_FLATNESS_INFO_ITEM_NUM,
+					      1);
+		else
+			nvt_mp_seq_printf(m, " NOT SUPPORT.\n");
+	}
+	if (rawdata_flatness_info_support && flatness_limits) {
+		nvt_mp_seq_printf(m, "Rawdata Flatness Test");
+		print_selftest_result(m, TestResult_Rawdata_Flatness,
+				      RecordResult_Rawdata_Flatness,
+				      Rawdata_FlatnessValueOper1, 4, 1);
+	}
+	nvt_mp_seq_printf(m, "FW CC Test");
+	print_selftest_result(m, TestResult_FW_CC, RecordResult_FW_CC,
+			      RawData_FW_CC, ts->x_num, ts->y_num);
+	nvt_mp_seq_printf(m, "TX Trim CC");
+	print_selftest_result(m, 0xDCDCDCDC, NULL, RawData_TX_Trim_CC,
+			      ts->x_num, 1);
+	nvt_mp_seq_printf(m, "RX Trim CC");
+	print_selftest_result(m, 0xDCDCDCDC, NULL, RawData_RX_Trim_CC, 1,
+			      ts->y_num);
+	nvt_mp_seq_printf(m, "Golden CC");
+	print_selftest_result(m, 0xDCDCDCDC, NULL, RawData_Golden_CC, ts->x_num,
+			      ts->y_num);
+	nvt_mp_seq_printf(m, "TX Golden CC");
+	print_selftest_result(m, 0xDCDCDCDC, NULL, RawData_TX_Golden_CC,
+			      ts->x_num, 1);
+	nvt_mp_seq_printf(m, "RX Golden CC");
+	print_selftest_result(m, 0xDCDCDCDC, NULL, RawData_RX_Golden_CC, 1,
+			      ts->y_num);
+
+	nvt_mp_seq_printf(m, "Noise Test");
+	if (TestResult_Noise == 0)
+		nvt_mp_seq_printf(m, " PASS.\n");
+	else if (TestResult_Noise == 1)
+		nvt_mp_seq_printf(m, " ERROR! Read Data FAIL!\n");
+	else
+		nvt_mp_seq_printf(m, " FAIL!\n");
+	nvt_mp_seq_printf(m, "FW Diff Max");
+	print_selftest_result(m, TestResult_FW_DiffMax, RecordResult_FW_DiffMax,
+			      RawData_Diff_Max, ts->x_num, ts->y_num);
+	nvt_mp_seq_printf(m, "FW Diff Min");
+	print_selftest_result(m, TestResult_FW_DiffMin, RecordResult_FW_DiffMin,
+			      RawData_Diff_Min, ts->x_num, ts->y_num);
+
+	nvt_mp_seq_printf(m, "Digital Noise Test");
+	if (TestResult_Digital_Noise == 0)
+		nvt_mp_seq_printf(m, " PASS.\n");
+	else if (TestResult_Digital_Noise == 1)
+		nvt_mp_seq_printf(m, " ERROR! Read Data FAIL!\n");
+	else
+		nvt_mp_seq_printf(m, " FAIL!\n");
+	for (i = 0; i < 3; i++) {
+		nvt_mp_seq_printf(m, "FW Digital Diff Max F%d", i + 2);
+		print_selftest_result(m, TestResult_FW_Digital_DiffMax[i],
+				      RecordResult_FW_Digital_DiffMax[i],
+				      RawData_Digital_Diff_Max[i], ts->x_num,
+				      ts->y_num);
+		nvt_mp_seq_printf(m, "FW Digital Diff Min F%d", i + 2);
+		print_selftest_result(m, TestResult_FW_Digital_DiffMin[i],
+				      RecordResult_FW_Digital_DiffMin[i],
+				      RawData_Digital_Diff_Min[i], ts->x_num,
+				      ts->y_num);
+	}
+
+	nvt_mp_test_result_printed = 1;
+
+	NVT_LOG("--\n");
+
+	return 0;
+}
+/*******************************************************
+Description:
+	Novatek touchscreen self-test sequence print start
+	function.
+
+return:
+	Executive outcomes. 1---call next function.
+	NULL---not call next function and sequence loop
+	stop.
+*******************************************************/
+static void *c_start(struct seq_file *m, loff_t *pos)
+{
+	return *pos < 1 ? (void *)1 : NULL;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen self-test sequence print next
+	function.
+
+return:
+	Executive outcomes. NULL---no next and call sequence
+	stop function.
+*******************************************************/
+static void *c_next(struct seq_file *m, void *v, loff_t *pos)
+{
+	++*pos;
+	return NULL;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen self-test sequence print stop
+	function.
+
+return:
+	n.a.
+*******************************************************/
+static void c_stop(struct seq_file *m, void *v)
+{
+	return;
+}
+
+const struct seq_operations nvt_selftest_seq_ops = { .start = c_start,
+						     .next = c_next,
+						     .stop = c_stop,
+						     .show = c_show_selftest };
+static int32_t c_show_selftest_fail(struct seq_file *m, void *v)
+{
+	NVT_LOG("++\n");
+
+	nvt_mp_seq_printf(m, "Selftest FAIL!\n\n");
+	nvt_mp_seq_printf(m, "FW Version: %d, NVT PID: 0x%04X\n\n", fw_ver,
+			  nvt_pid);
+	nvt_mp_test_result_printed = 1;
+
+	NVT_LOG("--\n");
+	return 0;
+}
+
+const struct seq_operations nvt_selftest_fail_seq_ops = {
+	.start = c_start,
+	.next = c_next,
+	.stop = c_stop,
+	.show = c_show_selftest_fail
+};
+
+/* caller holds ts->lock; back to the normal firmware and its settings */
+static void nvt_selftest_end(void)
+{
+	nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
+	ts->ts_selftest_process = false;
+	if (ts->ts_selftest_process_cmd) {
+		ts->ts_selftest_process_cmd = false;
+		nvt_xm_htc_set_idle_baseline_update();
+		nvt_xm_htc_set_op_mode(2);
+	}
+	nvt_fw_reload_recovery();
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen /proc/nvt_selftest open function.
+
+return:
+	Executive outcomes. 0---succeed. negative---failed.
+*******************************************************/
+static int32_t nvt_selftest_open(struct inode *inode, struct file *file)
+{
+	struct device_node *np = ts->client->dev.of_node;
+	unsigned char mpcriteria[32] = { 0 }; //novatek-mp-criteria-default
+	int32_t i;
+
+	TestResult_Short = 0;
+	TestResult_Short_TXRX = 0;
+	TestResult_Short_TXTX = 0;
+	TestResult_Short_RXRX = 0;
+	TestResult_Open = 0;
+	TestResult_Open_Mutual = 0;
+	TestResult_Open_SelfTX = 0;
+	TestResult_Open_SelfRX = 0;
+	TestResult_FW_Rawdata = 0;
+	TestResult_FW_CC = 0;
+	TestResult_Noise = 0;
+	TestResult_FW_DiffMax = 0;
+	TestResult_FW_DiffMin = 0;
+	TestResult_Digital_Noise = 0;
+	for (i = 0; i < 3; i++) {
+		TestResult_FW_Digital_DiffMax[i] = 0;
+		TestResult_FW_Digital_DiffMin[i] = 0;
+	}
+	TestResult_Rawdata_Flatness = 0;
+	if (ts->nvt_tool_in_use) {
+		NVT_ERR("NVT tool in use.\n");
+		return -EBUSY;
+	}
+	NVT_LOG("++\n");
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+	ts->ts_selftest_process = true;
+
+	//---Download MP FW---
+	if (nvt_update_firmware(MP_UPDATE_FIRMWARE_NAME) < 0) {
+		NVT_ERR("update mp firmware failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_get_fw_info()) {
+		NVT_ERR("get fw info failed!\n");
+		goto failed_out;
+	}
+
+	fw_ver = ts->fw_ver;
+	nvt_pid = ts->nvt_pid;
+
+	/* Parsing criteria from dts */
+	if (of_property_read_bool(np, "novatek,mp-support-dt")) {
+		/*
+		 * Parsing Criteria by Novatek PID
+		 * The string rule is "novatek-mp-criteria-<nvt_pid>"
+		 * nvt_pid is 2 bytes (show hex).
+		 *
+		 * Ex. nvt_pid = 500A
+		 *     mpcriteria = "novatek-mp-criteria-500A"
+		 */
+		snprintf(mpcriteria, sizeof(mpcriteria),
+			 "novatek-mp-criteria-%04X", ts->nvt_pid);
+
+		if (nvt_mp_parse_dt(np, mpcriteria)) {
+			nvt_selftest_end();
+			mutex_unlock(&ts->lock);
+			NVT_ERR("mp parse device tree failed!\n");
+			return -EINVAL;
+		}
+	} else {
+		NVT_ERR("Not found novatek,mp-support-dt, no test limits\n");
+		goto failed_out;
+	}
+
+	if (nvt_check_fw_reset_state(RESET_STATE_NORMAL_RUN)) {
+		NVT_ERR("check fw reset state failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_switch_FreqHopEnDis(FREQ_HOP_DISABLE)) {
+		NVT_ERR("switch frequency hopping disable failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_check_fw_reset_state(RESET_STATE_NORMAL_RUN)) {
+		NVT_ERR("check fw reset state failed!\n");
+		goto failed_out;
+	}
+
+	msleep(100);
+
+	//---Enter Test Mode---
+	if (nvt_clear_fw_status()) {
+		NVT_ERR("clear fw status failed!\n");
+		goto failed_out;
+	}
+
+	nvt_change_mode(MP_MODE_CC);
+
+	if (nvt_check_fw_status()) {
+		NVT_ERR("check fw status failed!\n");
+		goto failed_out;
+	}
+
+	//---FW Rawdata Test---
+	if (nvt_read_fw_rawdata(RawData_FW_Rawdata[0]) != 0) {
+		TestResult_FW_Rawdata = 1;
+		goto failed_out;
+	} else {
+		TestResult_FW_Rawdata = RawDataTest_SinglePoint_Sub(
+			RawData_FW_Rawdata[0], RecordResult_FW_Rawdata,
+			ts->x_num, ts->y_num, PS_Config_Lmt_FW_Rawdata_P,
+			PS_Config_Lmt_FW_Rawdata_N);
+	}
+	nvt_get_rawdata_flatness_info(Rawdata_Flatness_Info[0]);
+	Rawdata_FlatnessValueOper1[0] = Rawdata_Flatness_Info[0][5];
+
+	if (nvt_read_CC(RawData_FW_CC) != 0) {
+		TestResult_FW_CC = 1;
+		goto failed_out;
+	} else {
+		TestResult_FW_CC = RawDataTest_SinglePoint_Sub(
+			RawData_FW_CC, RecordResult_FW_CC, ts->x_num, ts->y_num,
+			PS_Config_Lmt_FW_CC_P, PS_Config_Lmt_FW_CC_N);
+	}
+
+	//---Leave Test Mode---
+	nvt_change_mode(NORMAL_MODE);
+
+	//---Noise Test---
+	if (nvt_read_fw_noise(RawData_Diff) != 0) {
+		TestResult_Noise = 1; // 1: ERROR
+		TestResult_FW_DiffMax = 1;
+		TestResult_FW_DiffMin = 1;
+		goto failed_out;
+	} else {
+		TestResult_FW_DiffMax = RawDataTest_SinglePoint_Sub(
+			RawData_Diff_Max, RecordResult_FW_DiffMax, ts->x_num,
+			ts->y_num, PS_Config_Lmt_FW_Diff_P,
+			PS_Config_Lmt_FW_Diff_N);
+
+		TestResult_FW_DiffMin = RawDataTest_SinglePoint_Sub(
+			RawData_Diff_Min, RecordResult_FW_DiffMin, ts->x_num,
+			ts->y_num, PS_Config_Lmt_FW_Diff_P,
+			PS_Config_Lmt_FW_Diff_N);
+
+		if ((TestResult_FW_DiffMax == -1) ||
+		    (TestResult_FW_DiffMin == -1))
+			TestResult_Noise = -1;
+		else
+			TestResult_Noise = 0;
+	}
+	//---Digital Noise Test---
+	if (nvt_read_fw_digital_noise(RawData_Diff) != 0) {
+		TestResult_Digital_Noise = 1; // 1: ERROR
+		for (i = 0; i < 3; i++) {
+			TestResult_FW_Digital_DiffMax[i] = 1;
+			TestResult_FW_Digital_DiffMin[i] = 1;
+		}
+		goto failed_out;
+	} else {
+		for (i = 0; i < 3; i++) {
+			TestResult_FW_Digital_DiffMax[i] =
+				RawDataTest_SinglePoint_Sub(
+					RawData_Digital_Diff_Max[i],
+					RecordResult_FW_Digital_DiffMax[i],
+					ts->x_num, ts->y_num,
+					PS_Config_Lmt_FW_Digital_Diff_P,
+					PS_Config_Lmt_FW_Digital_Diff_N);
+
+			TestResult_FW_Digital_DiffMin[i] =
+				RawDataTest_SinglePoint_Sub(
+					RawData_Digital_Diff_Min[i],
+					RecordResult_FW_Digital_DiffMin[i],
+					ts->x_num, ts->y_num,
+					PS_Config_Lmt_FW_Digital_Diff_P,
+					PS_Config_Lmt_FW_Digital_Diff_N);
+		}
+
+		if ((TestResult_FW_Digital_DiffMax[0] == -1) ||
+		    (TestResult_FW_Digital_DiffMin[0] == -1) ||
+		    (TestResult_FW_Digital_DiffMax[1] == -1) ||
+		    (TestResult_FW_Digital_DiffMin[1] == -1) ||
+		    (TestResult_FW_Digital_DiffMax[2] == -1) ||
+		    (TestResult_FW_Digital_DiffMin[2] == -1))
+			TestResult_Digital_Noise = -1;
+		else
+			TestResult_Digital_Noise = 0;
+	}
+	//---Rawdata Flatness Test---
+	/* need be placed after nvt_read_fw_digital_noise() due to nvt_get_rawdata_flatness_info() is called to get rawdata flatness info in that function */
+	if (rawdata_flatness_info_support && flatness_limits) {
+		TestResult_Rawdata_Flatness = RawDataTest_SinglePoint_Sub(
+			Rawdata_FlatnessValueOper1,
+			RecordResult_Rawdata_Flatness, 4, 1,
+			PS_Config_Lmt_FlatnessValueOper1_P,
+			PS_Config_Lmt_FlatnessValueOper1_N);
+	}
+	//--Short Test---
+	if (nvt_read_fw_short(RawData_Short_TXRX) != 0) {
+		TestResult_Short = 1; // 1:ERROR
+		goto failed_out;
+	} else {
+		//---Self Test Check --- // 0:PASS, -1:FAIL
+		TestResult_Short_TXRX = RawDataTest_SinglePoint_Sub(
+			RawData_Short_TXRX, RecordResult_Short_TXRX, ts->x_num,
+			ts->y_num, PS_Config_Lmt_Short_TXRX_P,
+			PS_Config_Lmt_Short_TXRX_N);
+
+		TestResult_Short_TXTX = RawDataTest_SinglePoint_Sub(
+			RawData_Short_TXTX, RecordResult_Short_TXTX, ts->x_num,
+			1, PS_Config_Lmt_Short_TXTX_P,
+			PS_Config_Lmt_Short_TXTX_N);
+
+		TestResult_Short_RXRX = RawDataTest_SinglePoint_Sub(
+			RawData_Short_RXRX, RecordResult_Short_RXRX, 1,
+			ts->y_num, PS_Config_Lmt_Short_RXRX_P,
+			PS_Config_Lmt_Short_RXRX_N);
+
+		if ((TestResult_Short_TXRX == -1) ||
+		    (TestResult_Short_TXTX == -1) ||
+		    (TestResult_Short_RXRX == -1))
+			TestResult_Short = -1;
+		else
+			TestResult_Short = 0;
+	}
+
+	//---Open Test---
+	if (nvt_read_fw_open(RawData_Open_Mutual) != 0) {
+		TestResult_Open = 1; // 1:ERROR
+		goto failed_out;
+	} else {
+		//---Self Test Check --- // 0:PASS, -1:FAIL
+		TestResult_Open_Mutual = RawDataTest_SinglePoint_Sub(
+			RawData_Open_Mutual, RecordResult_Open_Mutual,
+			ts->x_num, ts->y_num, PS_Config_Lmt_Open_Mutual_P,
+			PS_Config_Lmt_Open_Mutual_N);
+
+		TestResult_Open_SelfTX = RawDataTest_SinglePoint_Sub(
+			RawData_Open_SelfTX, RecordResult_Open_SelfTX,
+			ts->x_num, 1, PS_Config_Lmt_Open_SelfTX_P,
+			PS_Config_Lmt_Open_SelfTX_N);
+
+		TestResult_Open_SelfRX = RawDataTest_SinglePoint_Sub(
+			RawData_Open_SelfRX, RecordResult_Open_SelfRX, 1,
+			ts->y_num, PS_Config_Lmt_Open_SelfRX_P,
+			PS_Config_Lmt_Open_SelfRX_N);
+
+		if ((TestResult_Open_Mutual == -1) ||
+		    (TestResult_Open_SelfTX == -1) ||
+		    (TestResult_Open_SelfRX == -1))
+			TestResult_Open = -1;
+		else
+			TestResult_Open = 0;
+	}
+
+	nvt_selftest_end();
+
+	mutex_unlock(&ts->lock);
+
+	NVT_LOG("--\n");
+
+	nvt_mp_test_result_printed = 0;
+	return seq_open(file, &nvt_selftest_seq_ops);
+
+failed_out:
+	nvt_read_fw_history_all();
+	nvt_selftest_end();
+	mutex_unlock(&ts->lock);
+
+	nvt_mp_test_result_printed = 0;
+	return seq_open(file, &nvt_selftest_fail_seq_ops);
+}
+static const struct proc_ops nvt_selftest_fops = {
+	.proc_open = nvt_selftest_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = seq_release,
+};
+/*******************************************************
+Description:
+	Novatek touchscreen parse criterion for u32 type.
+
+return:
+	n.a.
+*******************************************************/
+static int32_t nvt_mp_parse_u32(struct device_node *np, const char *name,
+				int32_t *para)
+{
+	int32_t ret;
+
+	ret = of_property_read_u32(np, name, para);
+	if (ret) {
+		NVT_ERR("error reading %s. ret=%d\n", name, ret);
+		return -1;
+	} else {
+#if NVT_DEBUG
+		NVT_LOG("%s=%d\n", name, *para);
+#endif
+	}
+
+	return 0;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen parse criterion for array type.
+
+return:
+	n.a.
+*******************************************************/
+static int32_t nvt_mp_parse_array(struct device_node *np, const char *name,
+				  int32_t *array, int32_t x_ch, int32_t y_ch)
+{
+	struct property *data;
+	int32_t len, ret, size;
+
+	size = x_ch * y_ch;
+	data = of_find_property(np, name, &len);
+	len /= sizeof(u32);
+	if ((!data) || (!len) || (len < size)) {
+		NVT_ERR("error find %s. len=%d\n", name, len);
+		return -1;
+	} else {
+		NVT_LOG("%s. len=%d\n", name, len);
+		ret = of_property_read_u32_array(np, name, array, len);
+		if (ret) {
+			NVT_ERR("error reading %s. ret=%d\n", name, ret);
+			return -1;
+		}
+
+#if NVT_DEBUG
+		NVT_LOG("%s =\n", name);
+		nvt_print_data_array(array, x_ch, y_ch);
+#endif
+	}
+
+	return 0;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen parse device tree mp function.
+
+return:
+	n.a.
+*******************************************************/
+static int32_t nvt_mp_parse_dt(struct device_node *root,
+			       const char *node_compatible)
+{
+	struct device_node *np = root;
+	struct device_node *child = NULL;
+
+	NVT_LOG("Parse mp criteria for node %s\n", node_compatible);
+
+	/* find each MP sub-nodes */
+	for_each_child_of_node(root, child) {
+		/* find the specified node */
+		if (of_device_is_compatible(child, node_compatible)) {
+			NVT_LOG("found child node %s\n", node_compatible);
+			np = child;
+			break;
+		}
+	}
+	if (child == NULL) {
+		NVT_ERR("Not found compatible node %s!\n", node_compatible);
+		return -1;
+	}
+
+	/* MP Criteria */
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Short_TXRX_P",
+			       PS_Config_Lmt_Short_TXRX_P, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Short_TXRX_N",
+			       PS_Config_Lmt_Short_TXRX_N, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Short_TXTX_P",
+			       PS_Config_Lmt_Short_TXTX_P, ts->x_num, 1))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Short_TXTX_N",
+			       PS_Config_Lmt_Short_TXTX_N, ts->x_num, 1))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Short_RXRX_P",
+			       PS_Config_Lmt_Short_RXRX_P, 1, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Short_RXRX_N",
+			       PS_Config_Lmt_Short_RXRX_N, 1, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Open_Mutual_P",
+			       PS_Config_Lmt_Open_Mutual_P, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Open_Mutual_N",
+			       PS_Config_Lmt_Open_Mutual_N, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Open_SelfTX_P",
+			       PS_Config_Lmt_Open_SelfTX_P, ts->x_num, 1))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Open_SelfTX_N",
+			       PS_Config_Lmt_Open_SelfTX_N, ts->x_num, 1))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Open_SelfRX_P",
+			       PS_Config_Lmt_Open_SelfRX_P, 1, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_Open_SelfRX_N",
+			       PS_Config_Lmt_Open_SelfRX_N, 1, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_Rawdata_P",
+			       PS_Config_Lmt_FW_Rawdata_P, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_Rawdata_N",
+			       PS_Config_Lmt_FW_Rawdata_N, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_CC_P",
+			       PS_Config_Lmt_FW_CC_P, ts->x_num, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_CC_N",
+			       PS_Config_Lmt_FW_CC_N, ts->x_num, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_Diff_P",
+			       PS_Config_Lmt_FW_Diff_P, ts->x_num, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_Diff_N",
+			       PS_Config_Lmt_FW_Diff_N, ts->x_num, ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_Digital_Diff_P",
+			       PS_Config_Lmt_FW_Digital_Diff_P, ts->x_num,
+			       ts->y_num))
+		return -1;
+
+	if (nvt_mp_parse_array(np, "PS_Config_Lmt_FW_Digital_Diff_N",
+			       PS_Config_Lmt_FW_Digital_Diff_N, ts->x_num,
+			       ts->y_num))
+		return -1;
+	/* optional, the flatness values are only reported without them */
+	flatness_limits =
+		!nvt_mp_parse_array(np, "PS_Config_Lmt_FlatnessValueOper1_P",
+				    PS_Config_Lmt_FlatnessValueOper1_P, 4, 1) &&
+		!nvt_mp_parse_array(np, "PS_Config_Lmt_FlatnessValueOper1_N",
+				    PS_Config_Lmt_FlatnessValueOper1_N, 4, 1);
+
+	if (nvt_mp_parse_u32(np, "PS_Config_Diff_Test_Frame",
+			     &PS_Config_Diff_Test_Frame))
+		return -1;
+
+	if (nvt_mp_parse_u32(np, "PS_Config_Digital_Diff_Test_Frame",
+			     &PS_Config_Digital_Diff_Test_Frame))
+		return -1;
+
+	NVT_LOG("Parse mp criteria done!\n");
+
+	return 0;
+}
+
+/*******************************************************
+Description:
+	Novatek touchscreen MP function proc. file node
+	initial function.
+
+return:
+	Executive outcomes. 0---succeed. -1---failed.
+*******************************************************/
+int32_t nvt_mp_proc_init(void)
+{
+	NVT_proc_selftest_entry =
+		proc_create("nvt_selftest", 0444, NULL, &nvt_selftest_fops);
+	if (NVT_proc_selftest_entry == NULL) {
+		NVT_ERR("create /proc/nvt_selftest Failed!\n");
+		return -1;
+	}
+
+	if (nvt_mp_buffer_init()) {
+		NVT_ERR("Allocate mp memory failed\n");
+		nvt_mp_proc_deinit();
+		return -1;
+	}
+
+	NVT_LOG("create /proc/nvt_selftest Succeeded!\n");
+	return 0;
+}
+/*******************************************************
+Description:
+	Novatek touchscreen MP function proc. file node
+	deinitial function.
+
+return:
+	n.a.
+*******************************************************/
+void nvt_mp_proc_deinit(void)
+{
+	if (NVT_proc_selftest_entry != NULL) {
+		remove_proc_entry("nvt_selftest", NULL);
+		NVT_proc_selftest_entry = NULL;
+		NVT_LOG("Removed /proc/%s\n", "nvt_selftest");
+	}
+
+	nvt_mp_buffer_deinit();
+}
+int nvt_ic_self_test_open(void)
+{
+	struct device_node *np = ts->client->dev.of_node;
+	unsigned char mpcriteria[32] = { 0 }; //novatek-mp-criteria-default
+	TestResult_Open = 0;
+	TestResult_Open_Mutual = 0;
+	TestResult_Open_SelfTX = 0;
+	TestResult_Open_SelfRX = 0;
+	TestResult_FW_CC = 0;
+	if (ts->nvt_tool_in_use) {
+		NVT_ERR("NVT tool in use.\n");
+		return -EBUSY;
+	}
+	NVT_LOG("++\n");
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+	ts->ts_selftest_process = true;
+
+	//---Download MP FW---
+	if (nvt_update_firmware(MP_UPDATE_FIRMWARE_NAME) < 0) {
+		NVT_ERR("update mp firmware failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_get_fw_info()) {
+		NVT_ERR("get fw info failed!\n");
+		goto failed_out;
+	}
+
+	fw_ver = ts->fw_ver;
+	nvt_pid = ts->nvt_pid;
+
+	/* Parsing criteria from dts */
+	if (of_property_read_bool(np, "novatek,mp-support-dt")) {
+		/*
+		 * Parsing Criteria by Novatek PID
+		 * The string rule is "novatek-mp-criteria-<nvt_pid>"
+		 * nvt_pid is 2 bytes (show hex).
+		 *
+		 * Ex. nvt_pid = 500A
+		 *     mpcriteria = "novatek-mp-criteria-500A"
+		 */
+		snprintf(mpcriteria, sizeof(mpcriteria),
+			 "novatek-mp-criteria-%04X", ts->nvt_pid);
+
+		if (nvt_mp_parse_dt(np, mpcriteria)) {
+			NVT_ERR("mp parse device tree failed!\n");
+			goto failed_out;
+		}
+	} else {
+		NVT_ERR("Not found novatek,mp-support-dt, no test limits\n");
+		goto failed_out;
+	}
+
+	if (nvt_check_fw_reset_state(RESET_STATE_NORMAL_RUN)) {
+		NVT_ERR("check fw reset state failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_switch_FreqHopEnDis(FREQ_HOP_DISABLE)) {
+		NVT_ERR("switch frequency hopping disable failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_check_fw_reset_state(RESET_STATE_NORMAL_RUN)) {
+		NVT_ERR("check fw reset state failed!\n");
+		goto failed_out;
+	}
+
+	msleep(100);
+
+	//---Enter Test Mode---
+	if (nvt_clear_fw_status()) {
+		NVT_ERR("clear fw status failed!\n");
+		goto failed_out;
+	}
+
+	nvt_change_mode(MP_MODE_CC);
+
+	if (nvt_check_fw_status()) {
+		NVT_ERR("check fw status failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_read_CC(RawData_FW_CC) != 0) {
+		TestResult_FW_CC = 1;
+		goto failed_out;
+	} else {
+		TestResult_FW_CC = RawDataTest_SinglePoint_Sub(
+			RawData_FW_CC, RecordResult_FW_CC, ts->x_num, ts->y_num,
+			PS_Config_Lmt_FW_CC_P, PS_Config_Lmt_FW_CC_N);
+	}
+
+	//---Leave Test Mode---
+	nvt_change_mode(NORMAL_MODE);
+
+	//---Open Test---
+	if (nvt_read_fw_open(RawData_Open_Mutual) != 0) {
+		TestResult_Open = 1; // 1:ERROR
+#if IS_ENABLED(CONFIG_MIEV)
+		xiaomi_touch_mievent_report_int(TOUCH_EVENT_OPENTEST_FAIL, 0,
+						"TpOpenTestFail", "novatek",
+						-1);
+#endif
+	} else {
+		//---Self Test Check --- // 0:PASS, -1:FAIL
+		TestResult_Open_Mutual = RawDataTest_SinglePoint_Sub(
+			RawData_Open_Mutual, RecordResult_Open_Mutual,
+			ts->x_num, ts->y_num, PS_Config_Lmt_Open_Mutual_P,
+			PS_Config_Lmt_Open_Mutual_N);
+
+		TestResult_Open_SelfTX = RawDataTest_SinglePoint_Sub(
+			RawData_Open_SelfTX, RecordResult_Open_SelfTX,
+			ts->x_num, 1, PS_Config_Lmt_Open_SelfTX_P,
+			PS_Config_Lmt_Open_SelfTX_N);
+
+		TestResult_Open_SelfRX = RawDataTest_SinglePoint_Sub(
+			RawData_Open_SelfRX, RecordResult_Open_SelfRX, 1,
+			ts->y_num, PS_Config_Lmt_Open_SelfRX_P,
+			PS_Config_Lmt_Open_SelfRX_N);
+
+		if ((TestResult_Open_Mutual == -1) ||
+		    (TestResult_Open_SelfTX == -1) ||
+		    (TestResult_Open_SelfRX == -1))
+			TestResult_Open = -1;
+		else
+			TestResult_Open = 0;
+	}
+
+	nvt_selftest_end();
+	mutex_unlock(&ts->lock);
+	if (TestResult_Open == 0) {
+		NVT_LOG("************All test pass!!!************");
+		return 0;
+	} else {
+		NVT_ERR("************Test FAIL!!!************");
+		return -1;
+	}
+failed_out:
+	nvt_read_fw_history_all();
+	nvt_selftest_end();
+	mutex_unlock(&ts->lock);
+	return -EAGAIN;
+}
+
+int nvt_ic_self_test_short(void)
+{
+	struct device_node *np = ts->client->dev.of_node;
+	unsigned char mpcriteria[32] = { 0 }; //novatek-mp-criteria-default
+
+	TestResult_Short = 0;
+	TestResult_Short_TXRX = 0;
+	TestResult_Short_TXTX = 0;
+	TestResult_Short_RXRX = 0;
+	TestResult_FW_CC = 0;
+	if (ts->nvt_tool_in_use) {
+		NVT_ERR("NVT tool in use.\n");
+		return -EBUSY;
+	}
+	NVT_LOG("++\n");
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		return -ERESTARTSYS;
+	}
+	ts->ts_selftest_process = true;
+
+	//---Download MP FW---
+	if (nvt_update_firmware(MP_UPDATE_FIRMWARE_NAME) < 0) {
+		NVT_ERR("update mp firmware failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_get_fw_info()) {
+		NVT_ERR("get fw info failed!\n");
+		goto failed_out;
+	}
+
+	fw_ver = ts->fw_ver;
+	nvt_pid = ts->nvt_pid;
+
+	/* Parsing criteria from dts */
+	if (of_property_read_bool(np, "novatek,mp-support-dt")) {
+		/*
+		 * Parsing Criteria by Novatek PID
+		 * The string rule is "novatek-mp-criteria-<nvt_pid>"
+		 * nvt_pid is 2 bytes (show hex).
+		 *
+		 * Ex. nvt_pid = 500A
+		 *     mpcriteria = "novatek-mp-criteria-500A"
+		 */
+		snprintf(mpcriteria, sizeof(mpcriteria),
+			 "novatek-mp-criteria-%04X", ts->nvt_pid);
+
+		if (nvt_mp_parse_dt(np, mpcriteria)) {
+			NVT_ERR("mp parse device tree failed!\n");
+			goto failed_out;
+		}
+	} else {
+		NVT_ERR("Not found novatek,mp-support-dt, no test limits\n");
+		goto failed_out;
+	}
+
+	if (nvt_check_fw_reset_state(RESET_STATE_NORMAL_RUN)) {
+		NVT_ERR("check fw reset state failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_switch_FreqHopEnDis(FREQ_HOP_DISABLE)) {
+		NVT_ERR("switch frequency hopping disable failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_check_fw_reset_state(RESET_STATE_NORMAL_RUN)) {
+		NVT_ERR("check fw reset state failed!\n");
+		goto failed_out;
+	}
+
+	msleep(100);
+
+	//---Enter Test Mode---
+	if (nvt_clear_fw_status()) {
+		NVT_ERR("clear fw status failed!\n");
+		goto failed_out;
+	}
+
+	nvt_change_mode(MP_MODE_CC);
+
+	if (nvt_check_fw_status()) {
+		NVT_ERR("check fw status failed!\n");
+		goto failed_out;
+	}
+
+	if (nvt_read_CC(RawData_FW_CC) != 0) {
+		TestResult_FW_CC = 1;
+		goto failed_out;
+	} else {
+		TestResult_FW_CC = RawDataTest_SinglePoint_Sub(
+			RawData_FW_CC, RecordResult_FW_CC, ts->x_num, ts->y_num,
+			PS_Config_Lmt_FW_CC_P, PS_Config_Lmt_FW_CC_N);
+	}
+
+	//---Leave Test Mode---
+	nvt_change_mode(NORMAL_MODE);
+
+	//--Short Test---
+	if (nvt_read_fw_short(RawData_Short_TXRX) != 0) {
+		TestResult_Short = 1; // 1:ERROR
+#if IS_ENABLED(CONFIG_MIEV)
+		xiaomi_touch_mievent_report_int(TOUCH_EVENT_SHORTTEST_FAIL, 0,
+						"TpShortTestFail", "novatek",
+						-1);
+#endif
+	} else {
+		//---Self Test Check --- // 0:PASS, -1:FAIL
+		TestResult_Short_TXRX = RawDataTest_SinglePoint_Sub(
+			RawData_Short_TXRX, RecordResult_Short_TXRX, ts->x_num,
+			ts->y_num, PS_Config_Lmt_Short_TXRX_P,
+			PS_Config_Lmt_Short_TXRX_N);
+
+		TestResult_Short_TXTX = RawDataTest_SinglePoint_Sub(
+			RawData_Short_TXTX, RecordResult_Short_TXTX, ts->x_num,
+			1, PS_Config_Lmt_Short_TXTX_P,
+			PS_Config_Lmt_Short_TXTX_N);
+
+		TestResult_Short_RXRX = RawDataTest_SinglePoint_Sub(
+			RawData_Short_RXRX, RecordResult_Short_RXRX, 1,
+			ts->y_num, PS_Config_Lmt_Short_RXRX_P,
+			PS_Config_Lmt_Short_RXRX_N);
+
+		if ((TestResult_Short_TXRX == -1) ||
+		    (TestResult_Short_TXTX == -1) ||
+		    (TestResult_Short_RXRX == -1))
+			TestResult_Short = -1;
+		else
+			TestResult_Short = 0;
+	}
+
+	nvt_selftest_end();
+	mutex_unlock(&ts->lock);
+	if (TestResult_Short == 0) {
+		NVT_LOG("************All test pass!!!************");
+		return 0;
+	} else {
+		NVT_ERR("************Test FAIL!!!************");
+		return -1;
+	}
+failed_out:
+	nvt_read_fw_history_all();
+	nvt_selftest_end();
+	mutex_unlock(&ts->lock);
+	return -EAGAIN;
+}
