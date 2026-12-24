@@ -29,7 +29,7 @@ ifeq ($(TOUCH_DLKM_ENABLE),  true)
 					$(KERNEL_MODULES_OUT)/focaltech_fts.ko \
                                         $(KERNEL_MODULES_OUT)/qts.ko \
                                         $(KERNEL_MODULES_OUT)/xiaomi_touch.ko \
-                                        $(KERNEL_MODULES_OUT)/nt36532_touch.ko \
+                                        $(KERNEL_MODULES_OUT)/nt38771_touch.ko \
                         else ifeq ($(TARGET_BOARD_PLATFORM), canoe)
                                 BOARD_VENDOR_KERNEL_MODULES += $(KERNEL_MODULES_OUT)/goodix_ts.ko \
                                         $(KERNEL_MODULES_OUT)/atmel_mxt_ts.ko \
